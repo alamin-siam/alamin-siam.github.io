@@ -4884,13 +4884,13 @@
             <strong style="color:#1d4ed8">Adding a new card is easy — just 5 steps:</strong><br>
             <strong>Step 1:</strong> Select a category (for AI Content, also select a sub-category)<br>
             <strong>Step 2:</strong> Write the card title<br>
-            <strong>Step 3:</strong> Paste the Google Drive video/audio link (view, preview or open — any Drive link works)<br>
-            <strong>Step 4:</strong> Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)<br>
+            <strong>Step 3:</strong> Paste the Google Drive video/audio link (optional for an image-only card — view, preview or open, any Drive link works)<br>
+            <strong>Step 4:</strong> Add an image/thumbnail Drive link (for an image-only card, this image alone is enough; with a video link, leave blank for an automatic thumbnail)<br>
             <strong>Step 5:</strong> Click the <strong>Save</strong> button below — done!<br>
             <span style="color:#2563eb">Badge, footer, card ratio and in-site playback are set automatically.</span>
           </div>
 
-          <label class="admin-label" for="adminCardCat">Step 1 — Select Category</label>
+          <label class="admin-label" for="adminCardCat">Step 1 — Select Category *</label>
           <select class="admin-input" id="adminCardCat">
             <option value="automation">n8n Automation</option>
             <option value="ai-content">AI Content</option>
@@ -4906,15 +4906,15 @@
               <option value="motion-graphics">AI Motion Graphics</option>
             </select>
           </div>
-          <label class="admin-label" for="adminCardTitle">Step 2 — Title</label>
+          <label class="admin-label" for="adminCardTitle">Step 2 — Title *</label>
           <input class="admin-input" type="text" id="adminCardTitle" placeholder="e.g. AI Product Promo Video 06">
           <label class="admin-label" for="adminCardDesc">Description (optional)</label>
           <textarea class="admin-input" id="adminCardDesc" placeholder="Short description under the card (optional)"></textarea>
-          <label class="admin-label" for="adminCardUrl">Step 3 — Drive Video/Audio Link</label>
+          <label class="admin-label" for="adminCardUrl">Step 3 — Drive Video/Audio Link (optional)</label>
           <input class="admin-input" type="url" id="adminCardUrl" placeholder="https://drive.google.com/file/d/.../view">
-          <p class="admin-small" style="margin-top:0">Any Drive view, preview or open link works. For a website card, paste the website link.</p>
-          <label class="admin-label" for="adminCardImage">Step 4 — Thumbnail Image Drive Link (optional)</label>
-          <input class="admin-input" type="url" id="adminCardImage" placeholder="Leave blank for an automatic thumbnail">
+          <p class="admin-small" style="margin-top:0">Optional: leave blank for an image-only card and give the image link in Step 4. Any Drive view, preview or open link works. For a website card, paste the website link.</p>
+          <label class="admin-label" for="adminCardImage">Step 4 — Image / Thumbnail Drive Link</label>
+          <input class="admin-input" type="url" id="adminCardImage" placeholder="Image-only card: paste the image Drive link here">
           <label class="admin-label" for="adminCardMeta">Footer Meta (optional, e.g. AI + CapCut)</label>
           <input class="admin-input" type="text" id="adminCardMeta" placeholder="Leave blank to use the category default">
           <p class="admin-small"><strong>Step 5:</strong> Click Save below. Badge, footer, ratio and in-site playback stay automatic.</p>
@@ -5192,6 +5192,13 @@
         card.setAttribute('data-sub', item.sub || item.cat || 'automation');
         card.setAttribute('data-admin-added-id', item.id);
         var driveId = driveFileId(item.url);
+        var imageDriveId = driveFileId(item.image);
+        /* Image-only: no link, or the link is the same Drive file
+           as the image (owner pasted the screenshot link in both
+           fields). Such cards get no play button; click opens the
+           image preview in-site. */
+        var imageOnly = !item.url || (driveId && imageDriveId && driveId === imageDriveId);
+        var playDriveId = imageOnly ? '' : driveId;
 
         var media = document.createElement('div');
         media.className = 'admin-added-media' +
@@ -5229,7 +5236,7 @@
         chip.textContent = (CHIP_LABELS[item.cat] || 'Showcase') + ' ' +
           (chipNum < 10 ? '0' + chipNum : chipNum);
         media.appendChild(chip);
-        if (driveId) {
+        if (playDriveId) {
           var play = document.createElement('span');
           play.className = 'admin-added-play';
           play.setAttribute('aria-hidden', 'true');
@@ -5255,7 +5262,9 @@
         var left = document.createElement('span');
         left.textContent = footerMeta(item);
         var right = document.createElement('strong');
-        right.textContent = driveId ? 'Play Demo \u2197' : (item.url ? 'Open / Dekho \u2197' : '');
+        var actionLabels = { 'automation': 'View Workflow', 'design': 'View Design', 'web': 'View Page', 'audio': 'Play Audio', 'ai-content': 'View' };
+        right.textContent = playDriveId ? (item.cat === 'audio' ? 'Play Audio \u2197' : 'Play Demo \u2197')
+          : (imageOnly ? ((actionLabels[item.cat] || 'View') + ' \u2197') : (item.url ? 'Open \u2197' : ''));
         foot.appendChild(left);
         foot.appendChild(right);
         body.appendChild(foot);
@@ -5265,7 +5274,24 @@
           (item.cat !== 'ai-content' || (item.sub || '') === currentSubCat());
         if (!visible) card.classList.add('hidden');
 
-        if (driveId) {
+        if (imageOnly) {
+          card.addEventListener('click', function () {
+            var demoId = 'admin-' + item.id;
+            if (typeof CONFIG !== 'undefined' && CONFIG.demos &&
+                typeof openDemo === 'function') {
+              var existing = CONFIG.demos.find(function (d) { return d.id === demoId; });
+              var demo = existing || { id: demoId };
+              demo.titleEn = item.title;
+              demo.titleBn = item.title;
+              demo.cat = item.cat || 'automation';
+              demo.sub = item.sub || item.cat || 'automation';
+              demo.type = 'image';
+              demo.url = normalizeImageUrl(item.image || item.url).replace('sz=w1000', 'sz=w1600');
+              if (!existing) CONFIG.demos.push(demo);
+              openDemo(demoId);
+            }
+          });
+        } else if (driveId) {
           /* Drive cards play inside the site modal like the original
              cards (sandboxed /preview iframe, masked pop-out) instead
              of sending visitors to Drive. Applies to cards already
@@ -5569,7 +5595,7 @@
 
       /* Admin language: English default; Bangla = all Bangla. */
       var adminLang = 'en';
-      var ADMIN_BN = {"Admin Panel": "অ্যাডমিন প্যানেল", "Owner only": "শুধু মালিকের জন্য", "Lock & Close": "লক করে বন্ধ করুন", "Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.": "পরিবর্তন এই ব্রাউজারে সংরক্ষিত হবে এবং সঙ্গে সঙ্গে দেখা যাবে। সবার জন্য প্রকাশ করতে নিচের আপডেটেড ফাইল ডাউনলোড করে আপলোড করুন। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।", "Overview": "সারসংক্ষেপ", "Leads": "লিডসমূহ", "Cards": "কার্ড", "Profile": "প্রোফাইল", "Categories": "ক্যাটাগরি", "Publish": "প্রকাশ", "Account": "অ্যাকাউন্ট", "Dashboard Overview": "ড্যাশবোর্ড সারসংক্ষেপ", "Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.": "ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।", "All Leads": "সব লিড", "Unread": "অপঠিত", "Read": "পঠিত", "Download CSV": "CSV ডাউনলোড", "Mark All Read": "সব পঠিত করুন", "Showcase Cards": "শোকেস কার্ড", "Select a card to edit": "সম্পাদনার কার্ড নির্বাচন করুন", "+ Add New Card": "+ নতুন কার্ড যোগ করুন", "Adding a new card is easy — just 5 steps:": "নতুন কার্ড যোগ করা সহজ — মাত্র ৫টি ধাপ:", "Select a category (for AI Content, also select a sub-category)": "ক্যাটাগরি নির্বাচন করুন (AI Content হলে উপ-ক্যাটাগরিও নির্বাচন করুন)", "Write the card title": "কার্ডের শিরোনাম লিখুন", "Paste the Google Drive video/audio link (view, preview or open — any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (view, preview বা open — যেকোনো Drive লিংক চলবে)", "Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)": "থাম্বনেইল ছবির Drive লিংক দিন (ঐচ্ছিক — খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Click the": "নিচের", "button below — done!": "বোতামে ক্লিক করুন — হয়ে গেছে!", "Badge, footer, card ratio and in-site playback are set automatically.": "ব্যাজ, ফুটার, কার্ডের অনুপাত ও ওয়েবসাইটের ভেতরে প্লে স্বয়ংক্রিয়ভাবে ঠিক হবে।", "Step 1 — Select Category": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন", "Step 1 — Select AI Content Sub-Category": "ধাপ ১ — AI Content উপ-ক্যাটাগরি নির্বাচন করুন", "Step 2 — Title": "ধাপ ২ — শিরোনাম", "Description (optional)": "বিবরণ (ঐচ্ছিক)", "Step 3 — Drive Video/Audio Link": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক", "Any Drive view, preview or open link works. For a website card, paste the website link.": "Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Step 4 — Thumbnail Image Drive Link (optional)": "ধাপ ৪ — থাম্বনেইল ছবির Drive লিংক (ঐচ্ছিক)", "Footer Meta (optional, e.g. AI + CapCut)": "ফুটার মেটা (ঐচ্ছিক, যেমন: AI + CapCut)", "Click Save below. Badge, footer, ratio and in-site playback stay automatic.": "নিচে সংরক্ষণ বোতামে ক্লিক করুন। ব্যাজ, ফুটার, অনুপাত ও ভেতরে প্লে স্বয়ংক্রিয় থাকবে।", "Save Card": "কার্ড সংরক্ষণ", "Delete Card": "কার্ড মুছুন", "Restore Original": "মূল অবস্থায় ফেরত", "Profile & Hero": "প্রোফাইল ও হিরো", "Hero Title — Line 1": "হিরো শিরোনাম — লাইন ১", "Hero Title — Line 2 (blue)": "হিরো শিরোনাম — লাইন ২ (নীল)", "Hero Bio": "হিরো পরিচিতি", "Role Tag": "ভূমিকার ট্যাগ", "Profile Photo URL": "প্রোফাইল ছবির URL", "Shown in both English and Bangla. Leave blank to restore the original.": "ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।", "Save Profile": "প্রোফাইল সংরক্ষণ", "Category Names": "ক্যাটাগরির নাম", "Rename category buttons here. Leave blank to restore originals.": "এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।", "n8n Automation button name": "n8n Automation বোতামের নাম", "AI Content button name": "AI Content বোতামের নাম", "Voice & Music button name": "Voice & Music বোতামের নাম", "Website button name": "Website বোতামের নাম", "AI Design button name": "AI Design বোতামের নাম", "Sub-category: UGC Ads": "উপ-ক্যাটাগরি: UGC Ads", "Sub-category: Product Promotion": "উপ-ক্যাটাগরি: Product Promotion", "Sub-category: AI Motion Graphics": "উপ-ক্যাটাগরি: AI Motion Graphics", "Save Category Names": "ক্যাটাগরির নাম সংরক্ষণ", "Publish & Backup": "প্রকাশ ও ব্যাকআপ", "Download Updated Website File": "আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড", "Upload this file to publish. Keep a backup of the previous file first.": "প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।", "Download Backup (JSON)": "ব্যাকআপ ডাউনলোড (JSON)", "Copy Backup": "ব্যাকআপ কপি", "Restore from Backup (JSON)": "ব্যাকআপ থেকে ফেরত আনুন (JSON)", "Reset All Changes": "সব পরিবর্তন মুছে মূল অবস্থা", "Account & Login": "অ্যাকাউন্ট ও লগইন", "Login Gmail:": "লগইন Gmail:", "Gmail": "Gmail", "Current Password": "বর্তমান পাসওয়ার্ড", "New Password (leave blank to keep)": "নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)", "Save Account": "অ্যাকাউন্ট সংরক্ষণ", "Search name, WhatsApp, email or service": "নাম, WhatsApp, ইমেইল বা সেবা খুঁজুন", "e.g. AI Product Promo Video 06": "যেমন: AI Product Promo Video 06", "Short description under the card (optional)": "কার্ডের নিচে ছোট বিবরণ (ঐচ্ছিক)", "Leave blank for an automatic thumbnail": "খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে", "Leave blank to use the category default": "খালি রাখলে ক্যাটাগরির ডিফল্ট বসবে", "https://... (direct photo link)": "https://... (ছবির সরাসরি লিংক)", "Total Cards": "মোট কার্ড", "Total Leads": "মোট লিড", "Unread Leads": "অপঠিত লিড", "Added Cards": "যোগ করা কার্ড", "No leads yet.": "এখনো কোনো লিড নেই।", "Form submissions will appear here.": "ফর্মের তথ্য এখানে দেখা যাবে।", "No leads match this search.": "এই অনুসন্ধানে কোনো লিড পাওয়া যায়নি।", "Date": "তারিখ", "Name": "নাম", "Email": "ইমেইল", "Service": "সেবা", "Details": "বিস্তারিত", "Status": "অবস্থা", "Action": "কাজ", "Not specified": "উল্লেখ নেই", "NEW": "নতুন", "Mark Unread": "অপঠিত করুন", "Mark Read": "পঠিত করুন", "Delete": "মুছুন", "Confirm?": "নিশ্চিত?", "Add This Card": "এই কার্ড যোগ করুন", "Confirm? Click again": "নিশ্চিত? আবার ক্লিক করুন", "(deleted)": "(মুছে ফেলা)", "(new)": "(নতুন)", "Step 1:": "ধাপ ১:", "Step 2:": "ধাপ ২:", "Step 3:": "ধাপ ৩:", "Step 4:": "ধাপ ৪:", "Step 5:": "ধাপ ৫:", "Save": "সংরক্ষণ", "Login Gmail": "লগইন Gmail", "Gmail / Email": "Gmail", "Password": "পাসওয়ার্ড", "Close": "বন্ধ করুন", "Sign In": "সাইন ইন"};
+      var ADMIN_BN = {"Admin Panel": "অ্যাডমিন প্যানেল", "Owner only": "শুধু মালিকের জন্য", "Lock & Close": "লক করে বন্ধ করুন", "Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.": "পরিবর্তন এই ব্রাউজারে সংরক্ষিত হবে এবং সঙ্গে সঙ্গে দেখা যাবে। সবার জন্য প্রকাশ করতে নিচের আপডেটেড ফাইল ডাউনলোড করে আপলোড করুন। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।", "Overview": "সারসংক্ষেপ", "Leads": "লিডসমূহ", "Cards": "কার্ড", "Profile": "প্রোফাইল", "Categories": "ক্যাটাগরি", "Publish": "প্রকাশ", "Account": "অ্যাকাউন্ট", "Dashboard Overview": "ড্যাশবোর্ড সারসংক্ষেপ", "Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.": "ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।", "All Leads": "সব লিড", "Unread": "অপঠিত", "Read": "পঠিত", "Download CSV": "CSV ডাউনলোড", "Mark All Read": "সব পঠিত করুন", "Showcase Cards": "শোকেস কার্ড", "Select a card to edit": "সম্পাদনার কার্ড নির্বাচন করুন", "+ Add New Card": "+ নতুন কার্ড যোগ করুন", "Adding a new card is easy — just 5 steps:": "নতুন কার্ড যোগ করা সহজ — মাত্র ৫টি ধাপ:", "Select a category (for AI Content, also select a sub-category)": "ক্যাটাগরি নির্বাচন করুন (AI Content হলে উপ-ক্যাটাগরিও নির্বাচন করুন)", "Write the card title": "কার্ডের শিরোনাম লিখুন", "Paste the Google Drive video/audio link (view, preview or open — any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (view, preview বা open — যেকোনো Drive লিংক চলবে)", "Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)": "থাম্বনেইল ছবির Drive লিংক দিন (ঐচ্ছিক — খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Click the": "নিচের", "button below — done!": "বোতামে ক্লিক করুন — হয়ে গেছে!", "Badge, footer, card ratio and in-site playback are set automatically.": "ব্যাজ, ফুটার, কার্ডের অনুপাত ও ওয়েবসাইটের ভেতরে প্লে স্বয়ংক্রিয়ভাবে ঠিক হবে।", "Step 1 — Select Category": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন", "Step 1 — Select AI Content Sub-Category": "ধাপ ১ — AI Content উপ-ক্যাটাগরি নির্বাচন করুন", "Step 2 — Title": "ধাপ ২ — শিরোনাম", "Description (optional)": "বিবরণ (ঐচ্ছিক)", "Step 3 — Drive Video/Audio Link": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক", "Any Drive view, preview or open link works. For a website card, paste the website link.": "Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Step 4 — Thumbnail Image Drive Link (optional)": "ধাপ ৪ — থাম্বনেইল ছবির Drive লিংক (ঐচ্ছিক)", "Footer Meta (optional, e.g. AI + CapCut)": "ফুটার মেটা (ঐচ্ছিক, যেমন: AI + CapCut)", "Click Save below. Badge, footer, ratio and in-site playback stay automatic.": "নিচে সংরক্ষণ বোতামে ক্লিক করুন। ব্যাজ, ফুটার, অনুপাত ও ভেতরে প্লে স্বয়ংক্রিয় থাকবে।", "Save Card": "কার্ড সংরক্ষণ", "Delete Card": "কার্ড মুছুন", "Restore Original": "মূল অবস্থায় ফেরত", "Profile & Hero": "প্রোফাইল ও হিরো", "Hero Title — Line 1": "হিরো শিরোনাম — লাইন ১", "Hero Title — Line 2 (blue)": "হিরো শিরোনাম — লাইন ২ (নীল)", "Hero Bio": "হিরো পরিচিতি", "Role Tag": "ভূমিকার ট্যাগ", "Profile Photo URL": "প্রোফাইল ছবির URL", "Shown in both English and Bangla. Leave blank to restore the original.": "ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।", "Save Profile": "প্রোফাইল সংরক্ষণ", "Category Names": "ক্যাটাগরির নাম", "Rename category buttons here. Leave blank to restore originals.": "এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।", "n8n Automation button name": "n8n Automation বোতামের নাম", "AI Content button name": "AI Content বোতামের নাম", "Voice & Music button name": "Voice & Music বোতামের নাম", "Website button name": "Website বোতামের নাম", "AI Design button name": "AI Design বোতামের নাম", "Sub-category: UGC Ads": "উপ-ক্যাটাগরি: UGC Ads", "Sub-category: Product Promotion": "উপ-ক্যাটাগরি: Product Promotion", "Sub-category: AI Motion Graphics": "উপ-ক্যাটাগরি: AI Motion Graphics", "Save Category Names": "ক্যাটাগরির নাম সংরক্ষণ", "Publish & Backup": "প্রকাশ ও ব্যাকআপ", "Download Updated Website File": "আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড", "Upload this file to publish. Keep a backup of the previous file first.": "প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।", "Download Backup (JSON)": "ব্যাকআপ ডাউনলোড (JSON)", "Copy Backup": "ব্যাকআপ কপি", "Restore from Backup (JSON)": "ব্যাকআপ থেকে ফেরত আনুন (JSON)", "Reset All Changes": "সব পরিবর্তন মুছে মূল অবস্থা", "Account & Login": "অ্যাকাউন্ট ও লগইন", "Login Gmail:": "লগইন Gmail:", "Gmail": "Gmail", "Current Password": "বর্তমান পাসওয়ার্ড", "New Password (leave blank to keep)": "নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)", "Save Account": "অ্যাকাউন্ট সংরক্ষণ", "Search name, WhatsApp, email or service": "নাম, WhatsApp, ইমেইল বা সেবা খুঁজুন", "e.g. AI Product Promo Video 06": "যেমন: AI Product Promo Video 06", "Short description under the card (optional)": "কার্ডের নিচে ছোট বিবরণ (ঐচ্ছিক)", "Leave blank for an automatic thumbnail": "খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে", "Leave blank to use the category default": "খালি রাখলে ক্যাটাগরির ডিফল্ট বসবে", "https://... (direct photo link)": "https://... (ছবির সরাসরি লিংক)", "Total Cards": "মোট কার্ড", "Total Leads": "মোট লিড", "Unread Leads": "অপঠিত লিড", "Added Cards": "যোগ করা কার্ড", "No leads yet.": "এখনো কোনো লিড নেই।", "Form submissions will appear here.": "ফর্মের তথ্য এখানে দেখা যাবে।", "No leads match this search.": "এই অনুসন্ধানে কোনো লিড পাওয়া যায়নি।", "Date": "তারিখ", "Name": "নাম", "Email": "ইমেইল", "Service": "সেবা", "Details": "বিস্তারিত", "Status": "অবস্থা", "Action": "কাজ", "Not specified": "উল্লেখ নেই", "NEW": "নতুন", "Mark Unread": "অপঠিত করুন", "Mark Read": "পঠিত করুন", "Delete": "মুছুন", "Confirm?": "নিশ্চিত?", "Add This Card": "এই কার্ড যোগ করুন", "Confirm? Click again": "নিশ্চিত? আবার ক্লিক করুন", "(deleted)": "(মুছে ফেলা)", "(new)": "(নতুন)", "Step 1:": "ধাপ ১:", "Step 2:": "ধাপ ২:", "Step 3:": "ধাপ ৩:", "Step 4:": "ধাপ ৪:", "Step 5:": "ধাপ ৫:", "Save": "সংরক্ষণ", "Login Gmail": "লগইন Gmail", "Gmail / Email": "Gmail", "Password": "পাসওয়ার্ড", "Close": "বন্ধ করুন", "Sign In": "সাইন ইন", "Step 1 — Select Category *": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন *", "Step 2 — Title *": "ধাপ ২ — শিরোনাম *", "Step 3 — Drive Video/Audio Link (optional)": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক (ঐচ্ছিক)", "Step 4 — Image / Thumbnail Drive Link": "ধাপ ৪ — ছবি / থাম্বনেইল Drive লিংক", "Paste the Google Drive video/audio link (optional for an image-only card — view, preview or open, any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (শুধু ছবির কার্ড হলে ঐচ্ছিক — view, preview বা open, যেকোনো Drive লিংক চলবে)", "Add an image/thumbnail Drive link (for an image-only card, this image alone is enough; with a video link, leave blank for an automatic thumbnail)": "ছবি/থাম্বনেইলের Drive লিংক দিন (শুধু ছবির কার্ড হলে এই ছবিই যথেষ্ট; ভিডিও লিংক থাকলে খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Optional: leave blank for an image-only card and give the image link in Step 4. Any Drive view, preview or open link works. For a website card, paste the website link.": "ঐচ্ছিক: শুধু ছবির কার্ড হলে খালি রাখুন এবং ধাপ ৪-এ ছবির লিংক দিন। Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Image-only card: paste the image Drive link here": "শুধু ছবির কার্ড: এখানে ছবির Drive লিংক দিন"};
       function T(en,bn){ return adminLang==='bn' ? bn : en; }
       function pickLang(text){
         var t=String(text||'');
@@ -5799,8 +5825,8 @@
         var image = $('adminCardImage').value.trim();
         var meta = $('adminCardMeta').value.trim();
         if (!title) { setMsg('adminCardMsg', 'Step 2: Enter a title first. / ধাপ ২: আগে শিরোনাম লিখুন।', false); $('adminCardTitle').focus(); return; }
-        if (formMode === 'new' && !url) { setMsg('adminCardMsg', 'Step 3: Paste a Drive video/audio link. / ধাপ ৩: Drive ভিডিও/অডিও লিংক দিন।', false); $('adminCardUrl').focus(); return; }
-        if (!validUrl(url, false)) { setMsg('adminCardMsg', 'Step 3: Enter a valid https:// Drive link. / ধাপ ৩: সঠিক https:// Drive লিংক দিন।', false); $('adminCardUrl').focus(); return; }
+        if (formMode === 'new' && !url && !image) { setMsg('adminCardMsg', 'Step 3 or 4: Paste a video/audio link or an image link — at least one is needed. / ধাপ ৩ বা ৪: ভিডিও/অডিও লিংক অথবা ছবির লিংক দিন — অন্তত একটি লাগবে।', false); $('adminCardImage').focus(); return; }
+        if (!validUrl(url, true)) { setMsg('adminCardMsg', 'Step 3: Enter a valid https:// Drive link. / ধাপ ৩: সঠিক https:// Drive লিংক দিন।', false); $('adminCardUrl').focus(); return; }
         if (/drive\.google\.com/i.test(url) && !driveFileId(url)) { setMsg('adminCardMsg', 'Step 3: This Drive link looks incomplete. Paste the full share link. / ধাপ ৩: এই Drive লিংকটি অসম্পূর্ণ। সম্পূর্ণ শেয়ার লিংক দিন।', false); $('adminCardUrl').focus(); return; }
         if (!validUrl(image, true)) { setMsg('adminCardMsg', 'Step 4: Enter a valid https:// image link, or leave blank. / ধাপ ৪: সঠিক https:// ছবির লিংক দিন, অথবা খালি রাখুন।', false); $('adminCardImage').focus(); return; }
         if (/drive\.google\.com/i.test(image) && !driveFileId(image)) { setMsg('adminCardMsg', 'Step 4: This Drive image link is incomplete. Paste the full link, or leave blank. / ধাপ ৪: এই Drive ছবির লিংকটি অসম্পূর্ণ। সম্পূর্ণ লিংক দিন, অথবা খালি রাখুন।', false); $('adminCardImage').focus(); return; }
