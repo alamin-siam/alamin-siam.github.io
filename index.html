@@ -4325,11 +4325,8 @@
         }
       } else if (demoType === 'audio') {
         const driveAudioMatch = customUrl.match(/\/file\/d\/([\w-]+)/);
-        const audioSources = isCustomMedia ? [customUrl]
-          : (driveAudioMatch
-            ? ['https://drive.usercontent.google.com/download?id=' + driveAudioMatch[1] + '&export=download&confirm=t']
-            : []);
-        modalBody.innerHTML = `
+        if (isCustomMedia) {
+          modalBody.innerHTML = `
           <div class="demo-audio-box relative w-full max-w-xl rounded-xl overflow-hidden bg-white border border-[#E2DDD2] p-4 sm:p-5 shadow-sm">
             <audio
               id="demoAudioPlayer"
@@ -4341,7 +4338,28 @@
             </audio>
             <div id="demoAudioStatus" class="demo-audio-status" role="status" aria-live="polite">Loading audio… / অডিও লোড হচ্ছে…</div>
           </div>`;
-        wireDemoMedia(modalBody.querySelector('audio'), audioSources, false);
+          wireDemoMedia(modalBody.querySelector('audio'), [customUrl], false);
+        } else if (driveAudioMatch) {
+          /* Drive download URLs send Cross-Origin-Resource-Policy:
+             same-site, so a native <audio> element on this site is
+             blocked even though the file itself is fine. Play the
+             original through Drive's /preview player instead, like
+             the videos. The frame is shifted up so Drive's header
+             (file name / pop-out) stays out of view, and the box is
+             tall enough that the player controls are not clipped. */
+          modalBody.innerHTML = `
+          <div class="demo-audio-box relative w-full max-w-xl rounded-xl overflow-hidden bg-[#24272c] border border-[#E2DDD2] shadow-sm" style="height:260px">
+            <iframe id="demoDriveAudioFrame"
+              src="https://drive.google.com/file/d/${driveAudioMatch[1]}/preview"
+              class="absolute left-0 w-full border-0"
+              style="top:-56px;height:calc(100% + 56px)"
+              sandbox="allow-scripts allow-same-origin allow-presentation"
+              allow="autoplay" loading="lazy"
+              title="${demo.titleEn}"></iframe>
+          </div>`;
+        } else {
+          modalBody.innerHTML = '<div class="demo-audio-status">Audio could not play. Please retry. / অডিও চলেনি। আবার চেষ্টা করুন।</div>';
+        }
       } else if (demo.type === 'live-web') {
         modalBody.innerHTML = `
           <div class="w-full space-y-3">
