@@ -1318,6 +1318,80 @@
     @media (prefers-reduced-motion: reduce) {
       .kinetic-reveal { opacity: 1; transform: none; transition: none; }
     }
+
+    /* ==== Unified showcase cards (2026-12-20) ====
+       One family for every category, modelled on the admin-added
+       card the owner liked: full-bleed thumbnail to the card
+       edges, blue category badge, centred play button, same
+       typography and footer. Video/design/web media share the
+       portrait 4/5 ratio; landscape-native automation and audio
+       use 4/3 so workflow screenshots stay readable. */
+    #showcaseGrid { align-items: stretch; }
+    #showcase .showcase-card {
+      background: #FFFFFF; border: 1px solid #E2DDD2;
+      border-radius: 1.25rem; overflow: hidden; padding: 0 !important;
+      height: 100%; display: flex; flex-direction: column;
+      box-shadow: 0 8px 28px -8px rgba(18,18,18,0.08);
+      font-family: "Plus Jakarta Sans", "Noto Sans Bengali", "Hind Siliguri", sans-serif;
+    }
+    #showcase .showcase-card.hidden { display: none !important; }
+    /* Media: full-bleed, one ratio per family */
+    #showcase .editorial-media-frame,
+    #showcase .design-poster-frame,
+    #showcase .web-preview-frame {
+      width: 100%; height: auto; aspect-ratio: 4 / 5;
+      border-radius: 0; position: relative; overflow: hidden; flex-shrink: 0;
+    }
+    #showcase .showcase-card[data-cat="automation"] > div:first-child,
+    #showcase .showcase-card[data-cat="audio"] > div:first-child {
+      width: 100%; aspect-ratio: 4 / 3; position: relative;
+      overflow: hidden; flex-shrink: 0;
+    }
+    #showcase .showcase-card[data-cat="audio"] > div:first-child {
+      display: flex; flex-direction: column; justify-content: center;
+    }
+    #showcase .design-poster-frame img,
+    #showcase .showcase-card[data-cat="automation"] > div:first-child img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    }
+    .admin-added-media { aspect-ratio: 4 / 3; }
+    .admin-added-media.is-portrait,
+    .showcase-card[data-cat="design"] .admin-added-media,
+    .showcase-card[data-cat="web"] .admin-added-media { aspect-ratio: 4 / 5; }
+    /* Blue category badge everywhere (first badge in media) */
+    #showcase .editorial-media-frame > span:nth-of-type(1) {
+      background: #1D5CE5 !important; color: #FFFFFF !important;
+      font-size: 10px; font-weight: 700; padding: 0.15rem 0.6rem;
+    }
+    /* Body + typography: identical on every card */
+    #showcase .showcase-card > div:last-child,
+    .admin-added-body {
+      padding: 1.25rem !important; flex: 1 1 auto;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    #showcase .showcase-card h4, .admin-added-body h4 {
+      font-size: 1rem !important; font-weight: 700 !important;
+      line-height: 1.35 !important; color: #121212; letter-spacing: 0;
+    }
+    #showcase .showcase-card > div:last-child p, .admin-added-body p {
+      font-size: 0.75rem !important; line-height: 1.55 !important;
+      color: #666666 !important; margin-top: 0.3rem;
+    }
+    /* Footer: meta truncates, action one line, blue */
+    #showcase .showcase-card > div:last-child > div:last-child,
+    .admin-added-foot {
+      margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid #E2DDD2;
+      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+      font-size: 0.75rem !important; font-family: "JetBrains Mono", monospace; color: #767676;
+    }
+    #showcase .showcase-card > div:last-child > div:last-child > span,
+    .admin-added-foot > span {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #showcase .showcase-card > div:last-child > div:last-child > button,
+    .admin-added-foot strong {
+      white-space: nowrap; flex-shrink: 0; color: #1D5CE5 !important; font-weight: 700;
+    }
   </style>
 </head>
 <body class="text-[#121212] antialiased font-sans selection:bg-[#1D5CE5]/20 selection:text-[#1D5CE5] min-h-screen flex flex-col justify-between relative">
