@@ -1238,6 +1238,23 @@
     .photo-hover-alt{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;opacity:0;transform:scale(1.08);transition:opacity .55s ease,transform .55s ease;pointer-events:none;border-radius:inherit}
     .photo-hover-swap:hover .photo-hover-alt,.photo-hover-swap.is-swapped .photo-hover-alt{opacity:1;transform:scale(1)}
     @media (prefers-reduced-motion:reduce){#adminGate,#adminPanel .admin-section{animation:none}.photo-hover-alt{transition:none}}
+
+    /* Admin login animation refinement */
+    @keyframes adminGateIn{from{opacity:0;transform:translate(-50%,-44%) scale(.96)}60%{opacity:1;transform:translate(-50%,-51%) scale(1.005)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+    @keyframes adminFieldIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+    #adminGate{animation:adminGateIn .55s cubic-bezier(.22,1,.36,1) both;box-shadow:0 30px 70px -18px rgba(29,92,229,.35),0 18px 40px -18px rgba(18,18,18,.35)}
+    #adminGate h3,#adminGate .admin-label,#adminGate .admin-input,#adminGate .admin-btn{animation:adminFieldIn .45s ease both}
+    #adminGate .admin-label:nth-of-type(1){animation-delay:.08s}#adminGateEmail{animation-delay:.12s}
+    #adminGate .admin-label:nth-of-type(2){animation-delay:.16s}#adminGatePw{animation-delay:.2s}
+    #adminGateBtn{animation-delay:.26s}#adminGateClose{animation-delay:.3s}
+    #adminOverlay .admin-input{transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease}
+    #adminOverlay .admin-input:focus{outline:none;border-color:#1D5CE5;box-shadow:0 0 0 4px rgba(29,92,229,.16);transform:translateY(-1px)}
+    #adminOverlay .admin-btn{transition:background .2s ease,color .2s ease,border-color .2s ease,transform .18s ease,box-shadow .2s ease}
+    #adminOverlay .admin-btn:hover{transform:translateY(-1px)}
+    #adminOverlay .admin-btn:active{transform:translateY(0) scale(.985)}
+    #adminGateBtn:hover{box-shadow:0 10px 24px -10px rgba(29,92,229,.65)}
+    .admin-lang-toggle button{transition:all .2s ease}
+    @media (prefers-reduced-motion:reduce){#adminGate,#adminGate h3,#adminGate .admin-label,#adminGate .admin-input,#adminGate .admin-btn{animation:none}#adminOverlay .admin-input,#adminOverlay .admin-btn{transition:none}}
     /* ---- Admin dashboard: overview, leads inbox, categories ---- */
     #adminPanel { width: 100%; }
     .admin-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
@@ -3926,7 +3943,7 @@
         trust2: "✓ দ্রুত সময়ের মধ্যে কাজ সম্পন্ন",
         trust3: "✓ রিমোট ও লোকাল ক্লায়েন্ট সাপোর্ট",
         formHeaderTitle: "আপনার প্রজেক্টের জন্য হায়ার করুন",
-        formHeaderSub: "নিচের ফর্মটি পূরণ করে সরাসরি হোয়াটসঅ্যাপে আলোচনা শুরু করুন",
+        formHeaderSub: "Click the ফর্মটি পূরণ করে সরাসরি হোয়াটসঅ্যাপে আলোচনা শুরু করুন",
         lblClientName: "আপনার নাম / ব্র্যান্ড *",
         lblClientWhatsapp: "হোয়াটসঅ্যাপ নম্বর *",
         lblClientEmail: "ইমেইল অ্যাড্রেস *",
@@ -4795,15 +4812,14 @@
   <div id="adminOverlay" hidden>
     <!-- Password gate -->
     <div id="adminGate" role="dialog" aria-modal="true" aria-labelledby="adminGateTitle">
-      <div class="admin-lang-toggle"><button type="button" data-admin-lang="en">EN</button><button type="button" data-admin-lang="bn">বাংলা</button></div><h3 id="adminGateTitle">Admin Panel / অ্যাডমিন প্যানেল</h3>
-      <p class="admin-sub" id="adminGateSub">Sign in to continue. / চালিয়ে যেতে সাইন ইন করুন।</p>
+      <div class="admin-lang-toggle"><button type="button" data-admin-lang="en">EN</button><button type="button" data-admin-lang="bn">বাংলা</button></div><h3 id="adminGateTitle">Admin Panel</h3>
       <form id="adminGateForm" autocomplete="off">
-        <label class="admin-label" for="adminGateEmail">Gmail / Email</label>
+        <label class="admin-label" for="adminGateEmail" id="adminGateEmailLabel">Gmail</label>
         <input class="admin-input" type="email" id="adminGateEmail" autocomplete="username" placeholder="you@gmail.com">
         <label class="admin-label" for="adminGatePw" id="adminGatePwLabel">Password</label>
         <input class="admin-input" type="password" id="adminGatePw" autocomplete="current-password">
-        <button class="admin-btn admin-btn-primary admin-btn-block" type="submit" id="adminGateBtn">Sign In / সাইন ইন</button>
-        <button class="admin-btn admin-btn-block" type="button" id="adminGateClose">Close / বন্ধ করুন</button>
+        <button class="admin-btn admin-btn-primary admin-btn-block" type="submit" id="adminGateBtn">Sign In</button>
+        <button class="admin-btn admin-btn-block" type="button" id="adminGateClose">Close</button>
         <p class="admin-msg" id="adminGateMsg"></p>
         
       </form>
@@ -4814,45 +4830,44 @@
       <div class="admin-head">
         <div>
           <h3>Admin Panel</h3>
-          <p id="adminHeadSub">Owner only / শুধু মালিকের জন্য</p>
+          <p id="adminHeadSub">Owner only</p>
         </div>
-        <div class="admin-lang-toggle"><button type="button" data-admin-lang="en">EN</button><button type="button" data-admin-lang="bn">বাংলা</button></div><button class="admin-btn admin-btn-dark" type="button" id="adminLockBtn">Lock &amp; Close / লক করে বন্ধ করুন</button>
+        <div class="admin-lang-toggle"><button type="button" data-admin-lang="en">EN</button><button type="button" data-admin-lang="bn">বাংলা</button></div><button class="admin-btn admin-btn-dark" type="button" id="adminLockBtn">Lock &amp; Close</button>
       </div>
       <div class="admin-scroll">
         <div class="admin-note">
-          Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here. / পরিবর্তন এই ব্রাউজারে সংরক্ষিত হবে এবং সঙ্গে সঙ্গে দেখা যাবে। সবার জন্য প্রকাশ করতে নিচের আপডেটেড ফাইল ডাউনলোড করে আপলোড করুন। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।
-        </div>
+          Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.</div>
 
         <nav class="admin-nav" aria-label="Admin sections">
-          <button type="button" data-admin-nav="adminSecOverview">Overview / সারসংক্ষেপ</button>
-          <button type="button" data-admin-nav="adminSecLeads">Leads / লিডসমূহ<span class="admin-unread-pill" id="adminUnreadPill" hidden>0</span></button>
-          <button type="button" data-admin-nav="adminSecCards">Cards / কার্ড</button>
-          <button type="button" data-admin-nav="adminSecProfile">Profile / প্রোফাইল</button>
-          <button type="button" data-admin-nav="adminSecCats">Categories / ক্যাটাগরি</button>
-          <button type="button" data-admin-nav="adminSecPublish">Publish / প্রকাশ</button>
-          <button type="button" data-admin-nav="adminSecAccount">Account / অ্যাকাউন্ট</button>
+          <button type="button" data-admin-nav="adminSecOverview">Overview</button>
+          <button type="button" data-admin-nav="adminSecLeads">Leads<span class="admin-unread-pill" id="adminUnreadPill" hidden>0</span></button>
+          <button type="button" data-admin-nav="adminSecCards">Cards</button>
+          <button type="button" data-admin-nav="adminSecProfile">Profile</button>
+          <button type="button" data-admin-nav="adminSecCats">Categories</button>
+          <button type="button" data-admin-nav="adminSecPublish">Publish</button>
+          <button type="button" data-admin-nav="adminSecAccount">Account</button>
         </nav>
 
         <div class="admin-section" id="adminSecOverview">
-          <h4>Dashboard Overview / ড্যাশবোর্ড সারসংক্ষেপ</h4>
+          <h4>Dashboard Overview</h4>
           <div class="admin-stats" id="adminStats"></div>
           <div class="admin-cat-counts" id="adminCatCounts"></div>
         </div>
 
         <div class="admin-section" id="adminSecLeads">
-          <h4>Leads / লিডসমূহ</h4>
-          <p class="admin-small" style="margin-top:0">Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged. / ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।</p>
+          <h4>Leads</h4>
+          <p class="admin-small" style="margin-top:0">Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.</p>
           <div class="admin-lead-tools">
-            <input class="admin-input" type="search" id="adminLeadSearch" placeholder="Search name, WhatsApp, email or service / খুঁজুন...">
+            <input class="admin-input" type="search" id="adminLeadSearch" placeholder="Search name, WhatsApp, email or service">
             <select class="admin-input" id="adminLeadFilter" aria-label="Lead filter">
-              <option value="all">All Leads / সব লিড</option>
-              <option value="unread">Unread / অপঠিত</option>
-              <option value="read">Read / পঠিত</option>
+              <option value="all">All Leads</option>
+              <option value="unread">Unread</option>
+              <option value="read">Read</option>
             </select>
           </div>
           <div class="admin-row" style="margin-top:0;margin-bottom:0.7rem">
-            <button class="admin-btn admin-btn-primary" type="button" id="adminLeadCsv">Download CSV / CSV ডাউনলোড</button>
-            <button class="admin-btn" type="button" id="adminLeadMarkAll">Mark All Read / সব পঠিত করুন</button>
+            <button class="admin-btn admin-btn-primary" type="button" id="adminLeadCsv">Download CSV</button>
+            <button class="admin-btn" type="button" id="adminLeadMarkAll">Mark All Read</button>
           </div>
           <p class="admin-small" id="adminLeadCount" style="margin:0 0 0.6rem"></p>
           <div id="adminLeadList"></div>
@@ -4860,22 +4875,22 @@
         </div>
 
         <div class="admin-section" id="adminSecCards">
-          <h4>Showcase Cards / শোকেস কার্ড</h4>
-          <label class="admin-label" for="adminCardSelect">Select a card to edit / সম্পাদনার কার্ড নির্বাচন করুন</label>
+          <h4>Showcase Cards</h4>
+          <label class="admin-label" for="adminCardSelect">Select a card to edit</label>
           <select class="admin-input" id="adminCardSelect"></select>
-          <button class="admin-btn admin-btn-block" type="button" id="adminCardNew">+ Add New Card / নতুন কার্ড যোগ করুন</button>
+          <button class="admin-btn admin-btn-block" type="button" id="adminCardNew">+ Add New Card</button>
 
           <div class="admin-small" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px 14px;line-height:1.9">
-            <strong style="color:#1d4ed8">নতুন card add করা খুব সহজ — শুধু এই ৫টা step:</strong><br>
-            <strong>Step 1:</strong> Category select করো (AI Content হলে Sub-Category-ও select করো)<br>
-            <strong>Step 2:</strong> Card-এর Title লেখো<br>
-            <strong>Step 3:</strong> Google Drive video/audio link paste করো (view / preview / open — যেকোনো Drive link চলবে)<br>
-            <strong>Step 4:</strong> Thumbnail ছবির Drive link দাও (optional — খালি রাখলে video থেকে auto thumbnail আসবে)<br>
-            <strong>Step 5:</strong> নিচের <strong>Save</strong> button-এ click করো — ব্যস, হয়ে গেছে!<br>
-            <span style="color:#2563eb">Badge, footer লেখা, card-এর ratio আর click করলে website-এর ভেতরে play — এগুলো সব auto ঠিক হয়ে যাবে, তোমাকে কিছু করতে হবে না।</span>
+            <strong style="color:#1d4ed8">Adding a new card is easy — just 5 steps:</strong><br>
+            <strong>Step 1:</strong> Select a category (for AI Content, also select a sub-category)<br>
+            <strong>Step 2:</strong> Write the card title<br>
+            <strong>Step 3:</strong> Paste the Google Drive video/audio link (view, preview or open — any Drive link works)<br>
+            <strong>Step 4:</strong> Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)<br>
+            <strong>Step 5:</strong> Click the <strong>Save</strong> button below — done!<br>
+            <span style="color:#2563eb">Badge, footer, card ratio and in-site playback are set automatically.</span>
           </div>
 
-          <label class="admin-label" for="adminCardCat">Step 1 — Category select করো</label>
+          <label class="admin-label" for="adminCardCat">Step 1 — Select Category</label>
           <select class="admin-input" id="adminCardCat">
             <option value="automation">n8n Automation</option>
             <option value="ai-content">AI Content</option>
@@ -4884,62 +4899,62 @@
             <option value="design">AI Design</option>
           </select>
           <div id="adminCardSubWrap" hidden>
-            <label class="admin-label" for="adminCardSub">Step 1 (বাকি) — AI Content Sub-Category select করো</label>
+            <label class="admin-label" for="adminCardSub">Step 1 — Select AI Content Sub-Category</label>
             <select class="admin-input" id="adminCardSub">
               <option value="ugc-ads">UGC Ads</option>
               <option value="product-promo">Product Promotion</option>
               <option value="motion-graphics">AI Motion Graphics</option>
             </select>
           </div>
-          <label class="admin-label" for="adminCardTitle">Step 2 — Title লেখো</label>
-          <input class="admin-input" type="text" id="adminCardTitle" placeholder="যেমন: AI Product Promo Video 06">
-          <label class="admin-label" for="adminCardDesc">Description (optional, ছোট করে)</label>
-          <textarea class="admin-input" id="adminCardDesc" placeholder="Card-এর নিচে ছোট description (না দিলেও চলবে)"></textarea>
-          <label class="admin-label" for="adminCardUrl">Step 3 — Drive video/audio link paste করো</label>
+          <label class="admin-label" for="adminCardTitle">Step 2 — Title</label>
+          <input class="admin-input" type="text" id="adminCardTitle" placeholder="e.g. AI Product Promo Video 06">
+          <label class="admin-label" for="adminCardDesc">Description (optional)</label>
+          <textarea class="admin-input" id="adminCardDesc" placeholder="Short description under the card (optional)"></textarea>
+          <label class="admin-label" for="adminCardUrl">Step 3 — Drive Video/Audio Link</label>
           <input class="admin-input" type="url" id="adminCardUrl" placeholder="https://drive.google.com/file/d/.../view">
-          <p class="admin-small" style="margin-top:0">Drive-এর view / preview / open — যেকোনো link-ই চলবে। Website card হলে website-এর link দাও।</p>
-          <label class="admin-label" for="adminCardImage">Step 4 — Thumbnail ছবির Drive link (optional)</label>
-          <input class="admin-input" type="url" id="adminCardImage" placeholder="খালি রাখলে video থেকে auto thumbnail আসবে">
-          <label class="admin-label" for="adminCardMeta">Footer Meta (optional, যেমন: AI + CapCut)</label>
-          <input class="admin-input" type="text" id="adminCardMeta" placeholder="খালি রাখলে category অনুযায়ী auto বসবে">
-          <p class="admin-small"><strong>Step 5:</strong> নিচের Save button-এ click করো। Badge, footer, ratio আর ভেতরে play — সব auto ঠিক থাকবে।</p>
+          <p class="admin-small" style="margin-top:0">Any Drive view, preview or open link works. For a website card, paste the website link.</p>
+          <label class="admin-label" for="adminCardImage">Step 4 — Thumbnail Image Drive Link (optional)</label>
+          <input class="admin-input" type="url" id="adminCardImage" placeholder="Leave blank for an automatic thumbnail">
+          <label class="admin-label" for="adminCardMeta">Footer Meta (optional, e.g. AI + CapCut)</label>
+          <input class="admin-input" type="text" id="adminCardMeta" placeholder="Leave blank to use the category default">
+          <p class="admin-small"><strong>Step 5:</strong> Click Save below. Badge, footer, ratio and in-site playback stay automatic.</p>
           <div class="admin-row">
-            <button class="admin-btn admin-btn-primary" type="button" id="adminCardSave">Save Card / কার্ড সংরক্ষণ</button>
-            <button class="admin-btn admin-btn-danger" type="button" id="adminCardDelete">Delete Card / কার্ড মুছুন</button>
-            <button class="admin-btn" type="button" id="adminCardReset">Restore Original / মূল অবস্থায় ফেরত</button>
+            <button class="admin-btn admin-btn-primary" type="button" id="adminCardSave">Save Card</button>
+            <button class="admin-btn admin-btn-danger" type="button" id="adminCardDelete">Delete Card</button>
+            <button class="admin-btn" type="button" id="adminCardReset">Restore Original</button>
           </div>
           <p class="admin-msg" id="adminCardMsg"></p>
         </div>
 
         <div class="admin-section" id="adminSecProfile">
-          <h4>Profile & Hero / প্রোফাইল ও হিরো</h4>
+          <h4>Profile & Hero</h4>
           <label class="admin-label" for="adminHeroLine1">Hero Title — Line 1</label>
           <input class="admin-input" type="text" id="adminHeroLine1">
-          <label class="admin-label" for="adminHeroLine2">Hero Title — Line 2 (nil rong)</label>
+          <label class="admin-label" for="adminHeroLine2">Hero Title — Line 2 (blue)</label>
           <input class="admin-input" type="text" id="adminHeroLine2">
-          <label class="admin-label" for="adminHeroBio">Hero Bio / হিরো পরিচিতি</label>
+          <label class="admin-label" for="adminHeroBio">Hero Bio</label>
           <textarea class="admin-input" id="adminHeroBio"></textarea>
-          <label class="admin-label" for="adminRoleTag">Role Tag / ভূমিকার ট্যাগ</label>
+          <label class="admin-label" for="adminRoleTag">Role Tag</label>
           <input class="admin-input" type="text" id="adminRoleTag">
           <label class="admin-label" for="adminPhotoUrl">Profile Photo URL</label>
-          <input class="admin-input" type="url" id="adminPhotoUrl" placeholder="https://... (direct photo link / ছবির সরাসরি লিংক)">
-          <p class="admin-small">Shown in both English and Bangla. Leave blank to restore the original. / ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।</p>
-          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminProfileSave">Save Profile / প্রোফাইল সংরক্ষণ</button>
+          <input class="admin-input" type="url" id="adminPhotoUrl" placeholder="https://... (direct photo link)">
+          <p class="admin-small">Shown in both English and Bangla. Leave blank to restore the original.</p>
+          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminProfileSave">Save Profile</button>
           <p class="admin-msg" id="adminProfileMsg"></p>
         </div>
 
         <div class="admin-section" id="adminSecCats">
-          <h4>Category Names / ক্যাটাগরির নাম</h4>
-          <p class="admin-small" style="margin-top:0">Rename category buttons here. Leave blank to restore originals. / এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।</p>
-          <label class="admin-label" for="adminCatLabel-automation">n8n Automation button name / বোতামের নাম</label>
+          <h4>Category Names</h4>
+          <p class="admin-small" style="margin-top:0">Rename category buttons here. Leave blank to restore originals.</p>
+          <label class="admin-label" for="adminCatLabel-automation">n8n Automation button name</label>
           <input class="admin-input" type="text" id="adminCatLabel-automation">
-          <label class="admin-label" for="adminCatLabel-ai-content">AI Content button name / বোতামের নাম</label>
+          <label class="admin-label" for="adminCatLabel-ai-content">AI Content button name</label>
           <input class="admin-input" type="text" id="adminCatLabel-ai-content">
-          <label class="admin-label" for="adminCatLabel-audio">Voice &amp; Music button name / বোতামের নাম</label>
+          <label class="admin-label" for="adminCatLabel-audio">Voice &amp; Music button name</label>
           <input class="admin-input" type="text" id="adminCatLabel-audio">
-          <label class="admin-label" for="adminCatLabel-web">Website button name / বোতামের নাম</label>
+          <label class="admin-label" for="adminCatLabel-web">Website button name</label>
           <input class="admin-input" type="text" id="adminCatLabel-web">
-          <label class="admin-label" for="adminCatLabel-design">AI Design button name / বোতামের নাম</label>
+          <label class="admin-label" for="adminCatLabel-design">AI Design button name</label>
           <input class="admin-input" type="text" id="adminCatLabel-design">
           <label class="admin-label" for="adminCatLabel-ugc-ads">Sub-category: UGC Ads</label>
           <input class="admin-input" type="text" id="adminCatLabel-ugc-ads">
@@ -4947,33 +4962,33 @@
           <input class="admin-input" type="text" id="adminCatLabel-product-promo">
           <label class="admin-label" for="adminCatLabel-motion-graphics">Sub-category: AI Motion Graphics</label>
           <input class="admin-input" type="text" id="adminCatLabel-motion-graphics">
-          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminCatSave">Save Category Names / ক্যাটাগরির নাম সংরক্ষণ</button>
+          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminCatSave">Save Category Names</button>
           <p class="admin-msg" id="adminCatMsg"></p>
         </div>
 
         <div class="admin-section" id="adminSecPublish">
-          <h4>Publish & Backup / প্রকাশ ও ব্যাকআপ</h4>
-          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminExportHtml">Download Updated Website File / আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড</button>
-          <p class="admin-small">Upload this file to publish. Keep a backup of the previous file first. / প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।</p>
-          <button class="admin-btn admin-btn-block" type="button" id="adminExportJson">Download Backup (JSON) / ব্যাকআপ ডাউনলোড</button>
-          <button class="admin-btn admin-btn-block" type="button" id="adminCopyJson">Copy Backup / ব্যাকআপ কপি</button>
-          <label class="admin-label" for="adminImportFile">Restore from Backup (JSON) / ব্যাকআপ থেকে ফেরত আনুন</label>
+          <h4>Publish & Backup</h4>
+          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminExportHtml">Download Updated Website File</button>
+          <p class="admin-small">Upload this file to publish. Keep a backup of the previous file first.</p>
+          <button class="admin-btn admin-btn-block" type="button" id="adminExportJson">Download Backup (JSON)</button>
+          <button class="admin-btn admin-btn-block" type="button" id="adminCopyJson">Copy Backup</button>
+          <label class="admin-label" for="adminImportFile">Restore from Backup (JSON)</label>
           <input class="admin-input" type="file" id="adminImportFile" accept=".json,application/json">
-          <button class="admin-btn admin-btn-danger admin-btn-block" type="button" id="adminResetAll">Reset All Changes / সব পরিবর্তন মুছে মূল অবস্থা</button>
+          <button class="admin-btn admin-btn-danger admin-btn-block" type="button" id="adminResetAll">Reset All Changes</button>
           <p class="admin-msg" id="adminBackupMsg"></p>
         </div>
 
         <div class="admin-section" id="adminSecAccount">
-          <h4>Account & Login / অ্যাকাউন্ট ও লগইন</h4>
-          <p class="admin-small" style="margin-top:0">Login Gmail / লগইন Gmail: <strong id="adminCurrentEmail">—</strong></p>
+          <h4>Account & Login</h4>
+          <p class="admin-small" style="margin-top:0">Login Gmail<strong id="adminCurrentEmail">—</strong></p>
           <label class="admin-label" for="adminEmailNew">Gmail / Email</label>
           <input class="admin-input" type="email" id="adminEmailNew" autocomplete="username" placeholder="you@gmail.com">
-          <label class="admin-label" for="adminPwCurrent">Current Password / বর্তমান পাসওয়ার্ড</label>
+          <label class="admin-label" for="adminPwCurrent">Current Password</label>
           <input class="admin-input" type="password" id="adminPwCurrent" autocomplete="current-password">
-          <label class="admin-label" for="adminPwNew">New Password (leave blank to keep) / নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)</label>
+          <label class="admin-label" for="adminPwNew">New Password (leave blank to keep)</label>
           <input class="admin-input" type="password" id="adminPwNew" autocomplete="new-password">
           
-          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminPwSave">Save Account / অ্যাকাউন্ট সংরক্ষণ</button>
+          <button class="admin-btn admin-btn-primary admin-btn-block" type="button" id="adminPwSave">Save Account</button>
           <p class="admin-msg" id="adminPwMsg"></p>
         </div>
       </div>
@@ -5463,7 +5478,7 @@
       function setMsg(id, text, ok) {
         var el = $(id);
         if (!el) return;
-        el.textContent = text || '';
+        el.textContent = pickLang(text || '');
         el.className = 'admin-msg ' + (ok ? 'admin-msg-ok' : 'admin-msg-err');
       }
 
@@ -5478,14 +5493,11 @@
         var isFirst = !auth.hash;
         var isUpgrade = !!auth.hash && !auth.email;
         var remain = lockRemainingSeconds();
-        $('adminGateTitle').textContent = isFirst ? 'Set Up Admin Login / অ্যাডমিন লগইন সেট করুন' : 'Admin Panel / অ্যাডমিন প্যানেল';
-        $('adminGateSub').textContent = isFirst
-          ? 'Set your Gmail and one password. / আপনার Gmail ও একটি পাসওয়ার্ড সেট করুন।'
-          : (isUpgrade
-            ? 'Enter your Gmail and current password. / আপনার Gmail ও বর্তমান পাসওয়ার্ড দিন।'
-            : 'Sign in to continue. / চালিয়ে যেতে সাইন ইন করুন।');
-        $('adminGatePwLabel').textContent = isFirst ? 'Password (minimum 6 characters) / পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'Password / পাসওয়ার্ড';
-        $('adminGateBtn').textContent = isFirst ? 'Set Login & Open Panel / লগইন সেট করে প্যানেল খুলুন' : 'Sign In / সাইন ইন';
+        $('adminGateTitle').textContent = isFirst ? T('Set Up Admin Login','অ্যাডমিন লগইন সেট করুন') : T('Admin Panel','অ্যাডমিন প্যানেল');
+        $('adminGateEmailLabel').textContent = T('Gmail','Gmail');
+        $('adminGatePwLabel').textContent = isFirst ? T('Password (minimum 6 characters)','পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)') : T('Password','পাসওয়ার্ড');
+        $('adminGateBtn').textContent = isFirst ? T('Set Login & Open Panel','লগইন সেট করে প্যানেল খুলুন') : T('Sign In','সাইন ইন');
+        $('adminGateClose').textContent = T('Close','বন্ধ করুন');
         $('adminGateBtn').disabled = remain > 0;
         $('adminGateEmail').disabled = remain > 0;
         $('adminGatePw').disabled = remain > 0;
@@ -5534,8 +5546,8 @@
         $('adminPanel').hidden = false;
         var auth = loadAuth();
         $('adminHeadSub').textContent = auth.email
-          ? auth.email + ' — Owner only / শুধু মালিকের জন্য'
-          : 'Owner only / শুধু মালিকের জন্য';
+          ? auth.email + ' — ' + T('Owner only','শুধু মালিকের জন্য')
+          : T('Owner only','শুধু মালিকের জন্য');
         $('adminCurrentEmail').textContent = auth.email || '—';
         $('adminEmailNew').value = auth.email || '';
         rebuildCardSelect();
@@ -5555,13 +5567,61 @@
       });
 
 
-      /* Admin language toggle: bilingual labels, toggle highlights choice */
+      /* Admin language: English default; Bangla = all Bangla. */
+      var adminLang = 'en';
+      var ADMIN_BN = {"Admin Panel": "অ্যাডমিন প্যানেল", "Owner only": "শুধু মালিকের জন্য", "Lock & Close": "লক করে বন্ধ করুন", "Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.": "পরিবর্তন এই ব্রাউজারে সংরক্ষিত হবে এবং সঙ্গে সঙ্গে দেখা যাবে। সবার জন্য প্রকাশ করতে নিচের আপডেটেড ফাইল ডাউনলোড করে আপলোড করুন। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।", "Overview": "সারসংক্ষেপ", "Leads": "লিডসমূহ", "Cards": "কার্ড", "Profile": "প্রোফাইল", "Categories": "ক্যাটাগরি", "Publish": "প্রকাশ", "Account": "অ্যাকাউন্ট", "Dashboard Overview": "ড্যাশবোর্ড সারসংক্ষেপ", "Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.": "ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।", "All Leads": "সব লিড", "Unread": "অপঠিত", "Read": "পঠিত", "Download CSV": "CSV ডাউনলোড", "Mark All Read": "সব পঠিত করুন", "Showcase Cards": "শোকেস কার্ড", "Select a card to edit": "সম্পাদনার কার্ড নির্বাচন করুন", "+ Add New Card": "+ নতুন কার্ড যোগ করুন", "Adding a new card is easy — just 5 steps:": "নতুন কার্ড যোগ করা সহজ — মাত্র ৫টি ধাপ:", "Select a category (for AI Content, also select a sub-category)": "ক্যাটাগরি নির্বাচন করুন (AI Content হলে উপ-ক্যাটাগরিও নির্বাচন করুন)", "Write the card title": "কার্ডের শিরোনাম লিখুন", "Paste the Google Drive video/audio link (view, preview or open — any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (view, preview বা open — যেকোনো Drive লিংক চলবে)", "Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)": "থাম্বনেইল ছবির Drive লিংক দিন (ঐচ্ছিক — খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Click the": "নিচের", "button below — done!": "বোতামে ক্লিক করুন — হয়ে গেছে!", "Badge, footer, card ratio and in-site playback are set automatically.": "ব্যাজ, ফুটার, কার্ডের অনুপাত ও ওয়েবসাইটের ভেতরে প্লে স্বয়ংক্রিয়ভাবে ঠিক হবে।", "Step 1 — Select Category": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন", "Step 1 — Select AI Content Sub-Category": "ধাপ ১ — AI Content উপ-ক্যাটাগরি নির্বাচন করুন", "Step 2 — Title": "ধাপ ২ — শিরোনাম", "Description (optional)": "বিবরণ (ঐচ্ছিক)", "Step 3 — Drive Video/Audio Link": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক", "Any Drive view, preview or open link works. For a website card, paste the website link.": "Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Step 4 — Thumbnail Image Drive Link (optional)": "ধাপ ৪ — থাম্বনেইল ছবির Drive লিংক (ঐচ্ছিক)", "Footer Meta (optional, e.g. AI + CapCut)": "ফুটার মেটা (ঐচ্ছিক, যেমন: AI + CapCut)", "Click Save below. Badge, footer, ratio and in-site playback stay automatic.": "নিচে সংরক্ষণ বোতামে ক্লিক করুন। ব্যাজ, ফুটার, অনুপাত ও ভেতরে প্লে স্বয়ংক্রিয় থাকবে।", "Save Card": "কার্ড সংরক্ষণ", "Delete Card": "কার্ড মুছুন", "Restore Original": "মূল অবস্থায় ফেরত", "Profile & Hero": "প্রোফাইল ও হিরো", "Hero Title — Line 1": "হিরো শিরোনাম — লাইন ১", "Hero Title — Line 2 (blue)": "হিরো শিরোনাম — লাইন ২ (নীল)", "Hero Bio": "হিরো পরিচিতি", "Role Tag": "ভূমিকার ট্যাগ", "Profile Photo URL": "প্রোফাইল ছবির URL", "Shown in both English and Bangla. Leave blank to restore the original.": "ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।", "Save Profile": "প্রোফাইল সংরক্ষণ", "Category Names": "ক্যাটাগরির নাম", "Rename category buttons here. Leave blank to restore originals.": "এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।", "n8n Automation button name": "n8n Automation বোতামের নাম", "AI Content button name": "AI Content বোতামের নাম", "Voice & Music button name": "Voice & Music বোতামের নাম", "Website button name": "Website বোতামের নাম", "AI Design button name": "AI Design বোতামের নাম", "Sub-category: UGC Ads": "উপ-ক্যাটাগরি: UGC Ads", "Sub-category: Product Promotion": "উপ-ক্যাটাগরি: Product Promotion", "Sub-category: AI Motion Graphics": "উপ-ক্যাটাগরি: AI Motion Graphics", "Save Category Names": "ক্যাটাগরির নাম সংরক্ষণ", "Publish & Backup": "প্রকাশ ও ব্যাকআপ", "Download Updated Website File": "আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড", "Upload this file to publish. Keep a backup of the previous file first.": "প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।", "Download Backup (JSON)": "ব্যাকআপ ডাউনলোড (JSON)", "Copy Backup": "ব্যাকআপ কপি", "Restore from Backup (JSON)": "ব্যাকআপ থেকে ফেরত আনুন (JSON)", "Reset All Changes": "সব পরিবর্তন মুছে মূল অবস্থা", "Account & Login": "অ্যাকাউন্ট ও লগইন", "Login Gmail:": "লগইন Gmail:", "Gmail": "Gmail", "Current Password": "বর্তমান পাসওয়ার্ড", "New Password (leave blank to keep)": "নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)", "Save Account": "অ্যাকাউন্ট সংরক্ষণ", "Search name, WhatsApp, email or service": "নাম, WhatsApp, ইমেইল বা সেবা খুঁজুন", "e.g. AI Product Promo Video 06": "যেমন: AI Product Promo Video 06", "Short description under the card (optional)": "কার্ডের নিচে ছোট বিবরণ (ঐচ্ছিক)", "Leave blank for an automatic thumbnail": "খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে", "Leave blank to use the category default": "খালি রাখলে ক্যাটাগরির ডিফল্ট বসবে", "https://... (direct photo link)": "https://... (ছবির সরাসরি লিংক)", "Total Cards": "মোট কার্ড", "Total Leads": "মোট লিড", "Unread Leads": "অপঠিত লিড", "Added Cards": "যোগ করা কার্ড", "No leads yet.": "এখনো কোনো লিড নেই।", "Form submissions will appear here.": "ফর্মের তথ্য এখানে দেখা যাবে।", "No leads match this search.": "এই অনুসন্ধানে কোনো লিড পাওয়া যায়নি।", "Date": "তারিখ", "Name": "নাম", "Email": "ইমেইল", "Service": "সেবা", "Details": "বিস্তারিত", "Status": "অবস্থা", "Action": "কাজ", "Not specified": "উল্লেখ নেই", "NEW": "নতুন", "Mark Unread": "অপঠিত করুন", "Mark Read": "পঠিত করুন", "Delete": "মুছুন", "Confirm?": "নিশ্চিত?", "Add This Card": "এই কার্ড যোগ করুন", "Confirm? Click again": "নিশ্চিত? আবার ক্লিক করুন", "(deleted)": "(মুছে ফেলা)", "(new)": "(নতুন)", "Step 1:": "ধাপ ১:", "Step 2:": "ধাপ ২:", "Step 3:": "ধাপ ৩:", "Step 4:": "ধাপ ৪:", "Step 5:": "ধাপ ৫:", "Save": "সংরক্ষণ", "Login Gmail": "লগইন Gmail", "Gmail / Email": "Gmail", "Password": "পাসওয়ার্ড", "Close": "বন্ধ করুন", "Sign In": "সাইন ইন"};
+      function T(en,bn){ return adminLang==='bn' ? bn : en; }
+      function pickLang(text){
+        var t=String(text||'');
+        var i=t.lastIndexOf(' / ');
+        if(i>0 && /[\u0980-\u09FF]/.test(t.slice(i+3))) return adminLang==='bn' ? t.slice(i+3) : t.slice(0,i);
+        return t;
+      }
+      function translateAdminText(txt){
+        var raw=String(txt||''); var trimmed=raw.trim(); if(!trimmed) return raw;
+        var lead=raw.slice(0,raw.indexOf(trimmed)); var tail=raw.slice(raw.indexOf(trimmed)+trimmed.length);
+        var out=trimmed;
+        if(adminLang==='bn'){
+          if(ADMIN_BN[trimmed]) out=ADMIN_BN[trimmed];
+          else {
+            var m=trimmed.match(/^(\d+) cards$/); if(m) out=m[1]+' কার্ড';
+            m=trimmed.match(/^(\d+) \/ (\d+) leads shown\.$/); if(m) out=m[1]+' / '+m[2]+' লিড দেখানো হচ্ছে।';
+            if(/ \/ /.test(trimmed)) out=pickLang(trimmed);
+            out=out.replace(/ \(deleted\)$/,' (মুছে ফেলা)').replace(/ \(new\)$/,' (নতুন)');
+          }
+        } else {
+          out=pickLang(trimmed);
+        }
+        return lead+out+tail;
+      }
+      var adminApplyingLang=false;
+      function applyAdminLang(){
+        var overlay=$('adminOverlay'); if(!overlay||adminApplyingLang) return;
+        adminApplyingLang=true;
+        try{
+          var walker=document.createTreeWalker(overlay,NodeFilter.SHOW_TEXT,null,false); var nodes=[];
+          while(walker.nextNode()) nodes.push(walker.currentNode);
+          nodes.forEach(function(n){
+            if(n.parentElement && n.parentElement.closest('[data-admin-lang]')) return;
+            if(n._adminEn===undefined) n._adminEn=n.nodeValue;
+            n.nodeValue = adminLang==='bn' ? translateAdminText(n._adminEn) : n._adminEn;
+          });
+          overlay.querySelectorAll('[placeholder]').forEach(function(el){
+            if(el._adminPhEn===undefined) el._adminPhEn=el.getAttribute('placeholder');
+            el.setAttribute('placeholder', adminLang==='bn' ? (ADMIN_BN[el._adminPhEn]||el._adminPhEn) : el._adminPhEn);
+          });
+          document.querySelectorAll('[data-admin-lang]').forEach(function(b){b.classList.toggle('is-active',b.getAttribute('data-admin-lang')===adminLang);});
+        } finally { adminApplyingLang=false; }
+      }
       function setAdminLang(lang){
-        try{localStorage.setItem('portfolioAdminLang',lang);}catch(e){}
-        document.querySelectorAll('[data-admin-lang]').forEach(function(b){b.classList.toggle('is-active',b.getAttribute('data-admin-lang')===lang);});
-        document.documentElement.lang = lang==='bn' ? 'bn' : 'en';
+        adminLang = lang==='bn' ? 'bn' : 'en';
+        try{localStorage.setItem('portfolioAdminLang',adminLang);}catch(e){}
+        applyAdminLang(); updateGate();
+        var auth=loadAuth(); var sub=$('adminHeadSub');
+        if(sub) sub.textContent = auth.email ? auth.email+' — '+T('Owner only','শুধু মালিকের জন্য') : T('Owner only','শুধু মালিকের জন্য');
       }
       document.querySelectorAll('[data-admin-lang]').forEach(function(b){b.addEventListener('click',function(){setAdminLang(b.getAttribute('data-admin-lang'));});});
+      if(window.MutationObserver){ new MutationObserver(function(){ if(!adminApplyingLang) applyAdminLang(); }).observe($('adminOverlay'),{childList:true,subtree:true}); }
       setAdminLang((function(){try{return localStorage.getItem('portfolioAdminLang')||'en';}catch(e){return 'en';}})());
       $('adminGateForm').addEventListener('submit', function (e) {
         e.preventDefault();
@@ -5658,7 +5718,7 @@
         data.added.forEach(function (item) {
           var opt = document.createElement('option');
           opt.value = 'added:' + item.id;
-          opt.textContent = (catLabel(item.cat) || '') + ' — ' + item.title + ' (notun)';
+          opt.textContent = (catLabel(item.cat) || '') + ' — ' + item.title + ' (new / নতুন)';
           select.appendChild(opt);
         });
         var hasPrevious = Array.prototype.some.call(select.options, function (o) {
@@ -5738,12 +5798,12 @@
         var url = $('adminCardUrl').value.trim();
         var image = $('adminCardImage').value.trim();
         var meta = $('adminCardMeta').value.trim();
-        if (!title) { setMsg('adminCardMsg', 'Step 2 বাকি: আগে Title লেখো, Title ছাড়া card save হবে না।', false); $('adminCardTitle').focus(); return; }
-        if (formMode === 'new' && !url) { setMsg('adminCardMsg', 'Step 3 বাকি: Drive video/audio link paste করো, link ছাড়া নতুন card add হবে না।', false); $('adminCardUrl').focus(); return; }
-        if (!validUrl(url, false)) { setMsg('adminCardMsg', 'Step 3-এর link ঠিক নাই। https:// দিয়ে শুরু Drive link paste করো।', false); $('adminCardUrl').focus(); return; }
-        if (/drive\.google\.com/i.test(url) && !driveFileId(url)) { setMsg('adminCardMsg', 'Step 3-এর Drive link-টা অসম্পূর্ণ মনে হচ্ছে। Drive থেকে পুরো share link-টা copy করে paste করো।', false); $('adminCardUrl').focus(); return; }
-        if (!validUrl(image, true)) { setMsg('adminCardMsg', 'Step 4-এর ছবির link ঠিক নাই। https:// দিয়ে শুরু link দাও, অথবা খালি রাখো — auto thumbnail আসবে।', false); $('adminCardImage').focus(); return; }
-        if (/drive\.google\.com/i.test(image) && !driveFileId(image)) { setMsg('adminCardMsg', 'Step 4-এর Drive ছবির link-টা অসম্পূর্ণ। পুরো share link দাও, অথবা খালি রাখো — auto thumbnail আসবে।', false); $('adminCardImage').focus(); return; }
+        if (!title) { setMsg('adminCardMsg', 'Step 2: Enter a title first. / ধাপ ২: আগে শিরোনাম লিখুন।', false); $('adminCardTitle').focus(); return; }
+        if (formMode === 'new' && !url) { setMsg('adminCardMsg', 'Step 3: Paste a Drive video/audio link. / ধাপ ৩: Drive ভিডিও/অডিও লিংক দিন।', false); $('adminCardUrl').focus(); return; }
+        if (!validUrl(url, false)) { setMsg('adminCardMsg', 'Step 3: Enter a valid https:// Drive link. / ধাপ ৩: সঠিক https:// Drive লিংক দিন।', false); $('adminCardUrl').focus(); return; }
+        if (/drive\.google\.com/i.test(url) && !driveFileId(url)) { setMsg('adminCardMsg', 'Step 3: This Drive link looks incomplete. Paste the full share link. / ধাপ ৩: এই Drive লিংকটি অসম্পূর্ণ। সম্পূর্ণ শেয়ার লিংক দিন।', false); $('adminCardUrl').focus(); return; }
+        if (!validUrl(image, true)) { setMsg('adminCardMsg', 'Step 4: Enter a valid https:// image link, or leave blank. / ধাপ ৪: সঠিক https:// ছবির লিংক দিন, অথবা খালি রাখুন।', false); $('adminCardImage').focus(); return; }
+        if (/drive\.google\.com/i.test(image) && !driveFileId(image)) { setMsg('adminCardMsg', 'Step 4: This Drive image link is incomplete. Paste the full link, or leave blank. / ধাপ ৪: এই Drive ছবির লিংকটি অসম্পূর্ণ। সম্পূর্ণ লিংক দিন, অথবা খালি রাখুন।', false); $('adminCardImage').focus(); return; }
 
         var fields = { title: title, desc: desc, cat: cat, sub: sub, url: url, image: image, meta: meta };
         var savedKey;
@@ -5770,7 +5830,7 @@
         rebuildCardSelect(savedKey);
         fillCardForm(savedKey);
         renderDashboard();
-        setMsg('adminCardMsg', '✅ Save হয়ে গেছে! Panel বন্ধ করে page-এ card-টা দেখো — thumbnail, badge, ratio সব auto ঠিক আছে, click করলে ভেতরেই play হবে।', true);
+        setMsg('adminCardMsg', '✅ Saved. Close the panel to see the card on the page. / ✅ সংরক্ষিত হয়েছে। পেজে কার্ডটি দেখতে প্যানেল বন্ধ করুন।', true);
       });
 
       function disarm(btn, label) {
@@ -6007,7 +6067,7 @@
         });
         $('adminLeadCount').textContent = leads.length === 0
           ? 'No leads yet. / এখনো কোনো লিড নেই।'
-          : shown.length + ' / ' + leads.length + ' leads shown. / লিড দেখানো হচ্ছে।';
+          : shown.length + ' / ' + leads.length + ' leads shown.';
         listEl.innerHTML = '';
         if (shown.length === 0) {
           var empty = document.createElement('div');
