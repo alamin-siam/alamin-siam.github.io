@@ -4815,8 +4815,10 @@
 
       var DATA_KEY = 'portfolioAdminDataV1';
       var AUTH_KEY = 'portfolioAdminAuthV1';
+      var SESSION_KEY = 'portfolioAdminSessionV1';
+      var SESSION_MS = 30 * 24 * 60 * 60 * 1000;
       var LEADS_KEY = 'portfolioAdminLeadsV1';
-      var OWNER_EMAIL = 'alaminsiam466@gmail.com';
+      var OWNER_EMAIL = 'stoneblue7890@gmail.com';
       var CATS = {
         'automation': 'n8n Automation',
         'ai-content': 'AI Content',
@@ -4838,6 +4840,9 @@
       function storeSet(key, value) {
         try { window.localStorage.setItem(key, JSON.stringify(value)); return true; }
         catch (e) { return false; }
+      }
+      function storeRemove(key) {
+        try { window.localStorage.removeItem(key); } catch (e) { /* ignore */ }
       }
       function emptyData() { return { cards: {}, added: [], profile: {}, catLabels: {} }; }
       function cleanData(raw) {
@@ -5140,6 +5145,32 @@
         return checkCredentials(auth.email || '', password);
       }
 
+      /* Remember login: 30-day session in this browser only.
+         Bound to the current password hash, so a password
+         change invalidates it. Lock clears it explicitly. */
+      function saveSession() {
+        var auth = loadAuth();
+        if (!auth.hash || !isOwnerEmail(auth.email)) return;
+        storeSet(SESSION_KEY, {
+          token: randomSalt() + randomSalt(),
+          email: auth.email,
+          authHash: auth.hash,
+          expires: Date.now() + SESSION_MS
+        });
+      }
+      function clearSession() { storeRemove(SESSION_KEY); }
+      function hasValidSession() {
+        var session = storeGet(SESSION_KEY);
+        var auth = loadAuth();
+        var valid = !!(session && session.token && auth.hash &&
+          isOwnerEmail(session.email) &&
+          normalizeEmail(session.email) === normalizeEmail(auth.email) &&
+          session.authHash === auth.hash &&
+          typeof session.expires === 'number' && session.expires > Date.now());
+        if (!valid && session) clearSession();
+        return valid;
+      }
+
       /* ---------- gate + panel open/close ---------- */
       var unlocked = false;
       var lockTimer = null;
@@ -5190,7 +5221,7 @@
       }
 
       function openGate() {
-        if (unlocked) { openPanel(); return; }
+        if (unlocked || hasValidSession()) { unlocked = true; openPanel(); return; }
         $('adminOverlay').hidden = false;
         $('adminGate').hidden = false;
         $('adminPanel').hidden = true;
@@ -5234,7 +5265,7 @@
       }
 
       $('adminGateClose').addEventListener('click', closeAdmin);
-      $('adminLockBtn').addEventListener('click', closeAdmin);
+      $('adminLockBtn').addEventListener('click', function () { clearSession(); closeAdmin(); });
       $('adminOverlay').addEventListener('click', function (e) {
         if (e.target === $('adminOverlay') && !$('adminGate').hidden) closeAdmin();
       });
@@ -5260,6 +5291,7 @@
           if (pw.length < 6) { setMsg('adminGateMsg', 'Password kompokkhe 6 character dao.', false); return; }
           if (pw !== $('adminGatePw2').value) { setMsg('adminGateMsg', 'Duita password mile nai. Abar dao.', false); return; }
           setCredentials(email, pw).then(function () {
+            saveSession();
             unlocked = true;
             openPanel();
           });
@@ -5268,6 +5300,7 @@
         checkCredentials(email, pw).then(function (ok) {
           if (ok) {
             var finish = function () {
+              saveSession();
               unlocked = true;
               openPanel();
             };
@@ -6030,12 +6063,13 @@
         checkCredentials(auth.email || newEmail, current).then(function (ok) {
           if (!ok) { setMsg('adminPwMsg', 'Ekhonkar password vul hoyeche.', false); return; }
           setCredentials(newEmail, next || current).then(function () {
+            clearSession();
             $('adminPwCurrent').value = '';
             $('adminPwNew').value = '';
             $('adminPwConfirm').value = '';
             $('adminCurrentEmail').textContent = newEmail;
             $('adminHeadSub').textContent = newEmail + ' — sudhu tomar jonno';
-            setMsg('adminPwMsg', 'Account save hoyeche. Porer bar ei Gmail + password diye dhukba.', true);
+            setMsg('adminPwMsg', 'Account save hoyeche. Nirapottar jonno porer bar abar login korte hobe, tarpor 30 din mone thakbe.', true);
           });
         });
       });
