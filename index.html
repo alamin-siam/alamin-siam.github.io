@@ -4309,7 +4309,7 @@
               <div id="demoStatusText">Loading video…<br>ভিডিও লোড হচ্ছে…</div>
             </div>
             <iframe id="demoDriveFrame" class="demo-drive-frame"
-              src="https://drive.google.com/file/d/${driveMatch[1]}/preview"
+              src="https://drive.google.com/file/d/${driveMatch[1]}/preview?autoplay=1"
               sandbox="allow-scripts allow-same-origin allow-presentation"
               allow="autoplay; fullscreen" allowfullscreen loading="lazy"
               title="${demo.titleEn}"></iframe>
@@ -4644,7 +4644,7 @@
         <button class="admin-btn admin-btn-primary admin-btn-block" type="submit" id="adminGateBtn">Panel Kholo</button>
         <button class="admin-btn admin-btn-block" type="button" id="adminGateClose">Bondho Koro</button>
         <p class="admin-msg" id="adminGateMsg"></p>
-        <p class="admin-small">Sudhu tomar set kora Gmail + password diyei panel khulbe. Login info sudhu ei browser-e save thake (password hash kore rakha hoy). Password vule gele browser data clear chara upay nai — tai mone rakho, ar backup rekho.</p>
+        <p class="admin-small">Sudhu owner-er Gmail + tomar set kora password diyei panel khulbe, onno email cholbe na. Login info sudhu ei browser-e save thake (password hash kore rakha hoy). Password vule gele browser data clear chara upay nai — tai mone rakho, ar backup rekho.</p>
       </form>
     </div>
 
@@ -4816,6 +4816,7 @@
       var DATA_KEY = 'portfolioAdminDataV1';
       var AUTH_KEY = 'portfolioAdminAuthV1';
       var LEADS_KEY = 'portfolioAdminLeadsV1';
+      var OWNER_EMAIL = 'alaminsiam466@gmail.com';
       var CATS = {
         'automation': 'n8n Automation',
         'ai-content': 'AI Content',
@@ -5103,10 +5104,15 @@
       function validEmail(email) {
         return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
       }
+      function isOwnerEmail(email) {
+        return normalizeEmail(email) === OWNER_EMAIL;
+      }
+      var OWNER_ONLY_MSG = 'এই email দিয়ে admin panel-এ ঢোকা যাবে না। শুধু owner-এর email অনুমোদিত। / This email is not allowed. Only the owner email can access the admin panel.';
       /* Only the owner's set Gmail + password opens the panel.
          The password is kept as a salted hash (bound to the
          email), never as plain text. */
       function setCredentials(email, password) {
+        if (!isOwnerEmail(email)) return Promise.reject(new Error('owner-only'));
         var salt = randomSalt();
         var cleanEmail = normalizeEmail(email);
         return hashPassword(salt, cleanEmail + '::' + password).then(function (hash) {
@@ -5115,6 +5121,8 @@
       }
       function checkCredentials(email, password) {
         var auth = loadAuth();
+        if (!isOwnerEmail(email)) return Promise.resolve(false);
+        if (auth.email && !isOwnerEmail(auth.email)) return Promise.resolve(false);
         if (!auth.hash) return Promise.resolve(false);
         if (auth.email) {
           if (normalizeEmail(email) !== auth.email) return Promise.resolve(false);
@@ -5242,6 +5250,10 @@
         if (lockRemainingSeconds() > 0) { updateGate(); return; }
         if (!validEmail(email)) {
           setMsg('adminGateMsg', 'Thik Gmail / email dao (jemon: tomar@gmail.com).', false);
+          return;
+        }
+        if (!isOwnerEmail(email)) {
+          setMsg('adminGateMsg', OWNER_ONLY_MSG, false);
           return;
         }
         if (!auth.hash) {
@@ -6007,6 +6019,10 @@
         var newEmail = normalizeEmail($('adminEmailNew').value) || auth.email || '';
         if (!validEmail(newEmail)) {
           setMsg('adminPwMsg', 'Thik Gmail / email dao (jemon: tomar@gmail.com).', false);
+          return;
+        }
+        if (!isOwnerEmail(newEmail)) {
+          setMsg('adminPwMsg', OWNER_ONLY_MSG, false);
           return;
         }
         if (next && next.length < 6) { setMsg('adminPwMsg', 'Notun password kompokkhe 6 character dao.', false); return; }
