@@ -1101,6 +1101,15 @@
       position: absolute; inset: 0; width: 100%; height: 100%;
       object-fit: cover; display: block;
     }
+    .admin-added-media.is-portrait { aspect-ratio: 4 / 5; }
+    .admin-added-play {
+      position: absolute; top: 50%; left: 50%; z-index: 2;
+      transform: translate(-50%, -50%);
+      width: 3.25rem; height: 3.25rem; border-radius: 999px;
+      background: rgba(255,255,255,0.92); color: #121212;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 28px -8px rgba(18,18,18,0.45); pointer-events: none;
+    }
     .admin-added-badge {
       position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2;
       font-size: 10px; font-family: "JetBrains Mono", monospace; font-weight: 700;
@@ -4285,7 +4294,7 @@
         const landscapeIds = [9, 14];
         const frameClass = landscapeIds.indexOf(demo.id) >= 0
           ? 'is-landscape' : 'is-portrait';
-        const driveMatch = customUrl.match(/\/file\/d\/([\w-]+)/);
+        const driveMatch = customUrl.match(/\/file\/d\/([\w-]+)/) || customUrl.match(/[?&]id=([\w-]+)/);
         if (isCustomMedia) {
           modalBody.innerHTML = `
           <div id="demoVideoWrapper" class="demo-video-wrap ${frameClass}">
@@ -4332,7 +4341,7 @@
           modalBody.innerHTML = '<div class="demo-audio-status">Video could not play. Please retry.<br>ভিডিও চলেনি। আবার চেষ্টা করুন।</div>';
         }
       } else if (demoType === 'audio') {
-        const driveAudioMatch = customUrl.match(/\/file\/d\/([\w-]+)/);
+        const driveAudioMatch = customUrl.match(/\/file\/d\/([\w-]+)/) || customUrl.match(/[?&]id=([\w-]+)/);
         if (isCustomMedia) {
           modalBody.innerHTML = `
           <div class="demo-audio-box relative w-full max-w-xl rounded-xl overflow-hidden bg-white border border-[#E2DDD2] p-4 sm:p-5 shadow-sm">
@@ -4946,27 +4955,46 @@
         return (typeof activeSubCat !== 'undefined' && activeSubCat) ? activeSubCat : 'ugc-ads';
       }
 
+      function driveFileId(url) {
+        var u = String(url || '');
+        if (!/drive\.google\.com/i.test(u)) return '';
+        var m = u.match(/\/file\/d\/([\w-]+)/) || u.match(/[?&]id=([\w-]+)/);
+        return m ? m[1] : '';
+      }
+
       function buildAddedCard(item) {
         var card = document.createElement('div');
         card.className = 'showcase-card admin-added-card group';
         card.setAttribute('data-cat', item.cat || 'automation');
         card.setAttribute('data-sub', item.sub || item.cat || 'automation');
         card.setAttribute('data-admin-added-id', item.id);
+        var driveId = driveFileId(item.url);
 
         var media = document.createElement('div');
-        media.className = 'admin-added-media';
-        if (item.image) {
+        media.className = 'admin-added-media' +
+          (item.cat === 'ai-content' ? ' is-portrait' : '');
+        var thumbSrc = item.image ||
+          (driveId ? 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w800' : '');
+        if (thumbSrc) {
           var img = document.createElement('img');
-          img.src = item.image;
+          img.src = thumbSrc;
           img.alt = item.title;
           img.loading = 'lazy';
+          img.referrerPolicy = 'no-referrer';
           img.onerror = function () { img.remove(); };
           media.appendChild(img);
         }
         var badge = document.createElement('span');
         badge.className = 'admin-added-badge';
-        badge.textContent = catLabel(item.cat) || 'Showcase';
+        badge.textContent = (SUBS[item.sub] ? subLabel(item.sub) : catLabel(item.cat)) || 'Showcase';
         media.appendChild(badge);
+        if (driveId) {
+          var play = document.createElement('span');
+          play.className = 'admin-added-play';
+          play.setAttribute('aria-hidden', 'true');
+          play.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+          media.appendChild(play);
+        }
         card.appendChild(media);
 
         var body = document.createElement('div');
@@ -4986,7 +5014,7 @@
         var left = document.createElement('span');
         left.textContent = (SUBS[item.sub] ? subLabel(item.sub) : catLabel(item.cat)) || '';
         var right = document.createElement('strong');
-        right.textContent = item.url ? 'Open / Dekho ↗' : '';
+        right.textContent = driveId ? 'Play Demo \u2197' : (item.url ? 'Open / Dekho \u2197' : '');
         foot.appendChild(left);
         foot.appendChild(right);
         body.appendChild(foot);
@@ -4996,7 +5024,30 @@
           (item.cat !== 'ai-content' || (item.sub || '') === currentSubCat());
         if (!visible) card.classList.add('hidden');
 
-        if (item.url) {
+        if (driveId) {
+          /* Drive cards play inside the site modal like the original
+             cards (sandboxed /preview iframe, masked pop-out) instead
+             of sending visitors to Drive. Applies to cards already
+             saved in this browser too — no re-adding needed. */
+          card.addEventListener('click', function () {
+            var demoId = 'admin-' + item.id;
+            if (typeof CONFIG !== 'undefined' && CONFIG.demos &&
+                typeof openDemo === 'function') {
+              var existing = CONFIG.demos.find(function (d) { return d.id === demoId; });
+              var demo = existing || { id: demoId };
+              demo.titleEn = item.title;
+              demo.titleBn = item.title;
+              demo.cat = item.cat || 'ai-content';
+              demo.sub = item.sub || item.cat || 'ai-content';
+              demo.type = item.cat === 'audio' ? 'audio' : 'video';
+              demo.url = 'https://drive.google.com/file/d/' + driveId + '/preview';
+              if (!existing) CONFIG.demos.push(demo);
+              openDemo(demoId);
+            } else {
+              window.open(item.url, '_blank', 'noopener');
+            }
+          });
+        } else if (item.url) {
           card.addEventListener('click', function () {
             window.open(item.url, '_blank', 'noopener');
           });
