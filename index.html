@@ -323,9 +323,12 @@
         transition: flex 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease, border-color 0.35s ease;
       }
 
+      /* Subtle hover only (2026-12-20): no flex expansion, so the
+         card keeps the same width and media ratio as its neighbours
+         (UGC Ads and Product Promo behave identically). The shared
+         #showcase hover rule below adds the small lift/scale. */
       .editorial-video-grid .editorial-video-card:hover {
-        flex: 1.65 1 0%;
-        transform: translateY(-4px);
+        flex: 1 1 0%;
       }
     }
 
@@ -356,7 +359,7 @@
     }
 
     .editorial-video-card:hover .editorial-media-frame img {
-      transform: scale(1.07);
+      transform: scale(1.03);
     }
 
     /* Tall Landing Page Preview Frame: the live site renders at 2x the
@@ -700,7 +703,10 @@
       /* Faint track under the travelling line, so the bright
          segment reads as moving around the border. */
       border-color: rgba(29, 92, 229, 0.28);
-      transform: translateY(-6px);
+      /* Same subtle hover for every category: slight lift and a
+         very small scale; layout size and media ratio unchanged. */
+      transform: translateY(-3px) scale(1.02);
+      z-index: 2;
       box-shadow: 0 26px 50px -14px rgba(18, 18, 18, 0.2),
                   0 0 0 1px rgba(29, 92, 229, 0.12),
                   0 0 34px -6px rgba(29, 92, 229, 0.45);
@@ -724,7 +730,7 @@
       transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
     }
     #showcase .showcase-card:not(.editorial-video-card):hover img {
-      transform: scale(1.05);
+      transform: scale(1.03);
     }
     @media (prefers-reduced-motion: reduce) {
       #showcase .showcase-card:hover::before,
@@ -737,7 +743,8 @@
       #showcase .showcase-card:focus-within {
         transform: none;
       }
-      #showcase .showcase-card:not(.editorial-video-card):hover img {
+      #showcase .showcase-card:not(.editorial-video-card):hover img,
+      .editorial-video-card:hover .editorial-media-frame img {
         transform: none;
       }
     }
@@ -1391,6 +1398,34 @@
     #showcase .showcase-card > div:last-child > div:last-child > button,
     .admin-added-foot strong {
       white-space: nowrap; flex-shrink: 0; color: #1D5CE5 !important; font-weight: 700;
+    }
+    /* Admin-added cards: same body rhythm as the originals, so a
+       longer title/description cannot make one card taller than
+       its row. Title and description reserve two lines each and
+       clamp beyond that (stored text itself is untouched). */
+    .admin-added-card { height: 100%; }
+    .admin-added-body h4 {
+      display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+      min-height: calc(1rem * 1.35 * 2);
+    }
+    .admin-added-body p {
+      display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+      min-height: calc(0.75rem * 1.55 * 2);
+    }
+    /* Number chip, bottom-right like the original cards */
+    .admin-added-chip {
+      position: absolute; bottom: 0.75rem; right: 0.75rem; z-index: 2;
+      font-size: 10px; font-family: "JetBrains Mono", monospace; font-weight: 600;
+      padding: 0.15rem 0.6rem; border-radius: 999px;
+      background: rgba(18,18,18,0.85); color: #FFFFFF;
+    }
+    /* Equal height in a row: in the AI Content flex row the
+       height:100% above stops stretch from equalising cards, so
+       let flex stretch do it; grid rows stretch by default. */
+    #showcaseGrid.editorial-video-grid .showcase-card {
+      height: auto; align-self: stretch;
     }
   </style>
 </head>
@@ -4821,6 +4856,8 @@
           <input class="admin-input" type="url" id="adminCardUrl" placeholder="https://...">
           <label class="admin-label" for="adminCardImage">Image URL (card-er chobi, thakle)</label>
           <input class="admin-input" type="url" id="adminCardImage" placeholder="https://...">
+          <label class="admin-label" for="adminCardMeta">Footer Meta (optional, jemon: AI + CapCut)</label>
+          <input class="admin-input" type="text" id="adminCardMeta" placeholder="Khali rakhle category onujayi default bosbe">
           <p class="admin-small">Note: video/audio card-er link change korle direct media link (.mp4 / .mp3) dile setai cholbe; na hole website-er vitorer file-tai cholbe.</p>
           <div class="admin-row">
             <button class="admin-btn admin-btn-primary" type="button" id="adminCardSave">Card Save Koro</button>
@@ -4922,6 +4959,33 @@
         'product-promo': 'Product Promotion',
         'motion-graphics': 'AI Motion Graphics'
       };
+      /* Short badge text, matching the original cards (the admin
+         select keeps the fuller sub-category names above). */
+      var BADGES = {
+        'ugc-ads': 'UGC Ads',
+        'product-promo': 'Product Promo',
+        'motion-graphics': 'Motion Graphics',
+        'automation': 'n8n Workflow',
+        'audio': 'Voice & Music',
+        'web': 'Website Preview',
+        'design': 'AI Design'
+      };
+      /* Footer meta defaults by category, matching the originals.
+         A custom meta saved on the card wins over these. */
+      var FOOTER_META = {
+        'ai-content': 'AI + CapCut',
+        'automation': 'No-Code n8n',
+        'audio': 'ElevenLabs + Suno',
+        'web': 'Single-File HTML',
+        'design': 'Canva + AI Visuals'
+      };
+      var CHIP_LABELS = {
+        'ai-content': 'Video',
+        'automation': 'Workflow',
+        'audio': 'Audio',
+        'web': 'Page',
+        'design': 'Design'
+      };
 
       function $(id) { return document.getElementById(id); }
       function storeGet(key) {
@@ -4955,6 +5019,18 @@
       }
       function subLabel(key) {
         return (data.catLabels && data.catLabels[key]) || SUBS[key] || key;
+      }
+      /* Badge: owner's renamed label if he set one, otherwise the
+         short original-card wording for the sub-category/category. */
+      function badgeLabel(item) {
+        var renamed = data.catLabels &&
+          (data.catLabels[item.sub] || data.catLabels[item.cat]);
+        return renamed || BADGES[item.sub] || BADGES[item.cat] ||
+          (SUBS[item.sub] ? subLabel(item.sub) : catLabel(item.cat)) || 'Showcase';
+      }
+      function footerMeta(item) {
+        var custom = String(item.meta || item.footerMeta || item.tools || '').trim();
+        return custom || FOOTER_META[item.cat] || catLabel(item.cat) || '';
       }
       /* A Drive viewer link (/file/d/ID/view, open?id=ID) is a web
          page, not an image — <img> cannot display it. Convert it to
@@ -5025,6 +5101,10 @@
         if (p && typeof ov.desc === 'string') p.textContent = ov.desc;
         var img = card.querySelector('img');
         if (img && ov.image) { img.src = normalizeImageUrl(ov.image); img.style.display = ''; }
+        if (ov.meta) {
+          var footMeta = card.querySelector(':scope > div:last-child > div:last-child > span');
+          if (footMeta) footMeta.textContent = ov.meta;
+        }
         if (demo) {
           if (ov.title) { demo.titleEn = ov.title; demo.titleBn = ov.title; }
           if (ov.url) demo.url = ov.url;
@@ -5071,8 +5151,26 @@
         }
         var badge = document.createElement('span');
         badge.className = 'admin-added-badge';
-        badge.textContent = (SUBS[item.sub] ? subLabel(item.sub) : catLabel(item.cat)) || 'Showcase';
+        badge.textContent = badgeLabel(item);
         media.appendChild(badge);
+        /* Number chip continuing the originals in this
+           category/sub-category (e.g. Product Promo 01-04, then
+           the first added card is Video 05). */
+        var chip = document.createElement('span');
+        chip.className = 'admin-added-chip';
+        var originalCount = document.querySelectorAll(
+          '#showcaseGrid .showcase-card:not(.admin-added-card)' +
+          '[data-cat="' + (item.cat || 'automation') + '"]' +
+          '[data-sub="' + (item.sub || item.cat || 'automation') + '"]' +
+          ':not(.admin-deleted)').length;
+        var addedBefore = data.added.filter(function (c) {
+          return c.cat === item.cat && (c.sub || c.cat) === (item.sub || item.cat) &&
+            data.added.indexOf(c) < data.added.indexOf(item);
+        }).length;
+        var chipNum = originalCount + addedBefore + 1;
+        chip.textContent = (CHIP_LABELS[item.cat] || 'Showcase') + ' ' +
+          (chipNum < 10 ? '0' + chipNum : chipNum);
+        media.appendChild(chip);
         if (driveId) {
           var play = document.createElement('span');
           play.className = 'admin-added-play';
@@ -5088,16 +5186,16 @@
         var h4 = document.createElement('h4');
         h4.textContent = item.title;
         textWrap.appendChild(h4);
-        if (item.desc) {
-          var p = document.createElement('p');
-          p.textContent = item.desc;
-          textWrap.appendChild(p);
-        }
+        /* Always render the description slot (clamped/reserved in
+           CSS) so added cards share one body height. */
+        var p = document.createElement('p');
+        p.textContent = item.desc || '';
+        textWrap.appendChild(p);
         body.appendChild(textWrap);
         var foot = document.createElement('div');
         foot.className = 'admin-added-foot';
         var left = document.createElement('span');
-        left.textContent = (SUBS[item.sub] ? subLabel(item.sub) : catLabel(item.cat)) || '';
+        left.textContent = footerMeta(item);
         var right = document.createElement('strong');
         right.textContent = driveId ? 'Play Demo \u2197' : (item.url ? 'Open / Dekho \u2197' : '');
         foot.appendChild(left);
@@ -5527,7 +5625,7 @@
         formMode = key === 'new' ? 'new' : (key.indexOf('added:') === 0 ? 'added' : 'demo');
         setMsg('adminCardMsg', '', true);
         disarm($('adminCardDelete'), 'Card Delete');
-        var title = '', desc = '', cat = 'automation', sub = 'ugc-ads', url = '', image = '';
+        var title = '', desc = '', cat = 'automation', sub = 'ugc-ads', url = '', image = '', meta = '';
         var isNew = key === 'new';
         if (!isNew && key.indexOf('demo:') === 0) {
           var id = key.slice(5);
@@ -5539,6 +5637,7 @@
           sub = ov.sub || orig.sub || 'ugc-ads';
           url = ov.url || orig.url || '';
           image = ov.image || orig.image || '';
+          meta = ov.meta || '';
           /* Site poster asset: not an editable link, and saving
              must keep the poster as-is, so show it empty. */
           if (/^data:/.test(image)) image = '';
@@ -5551,6 +5650,7 @@
             sub = item.sub || 'ugc-ads';
             url = item.url || '';
             image = item.image || '';
+            meta = item.meta || '';
           }
         }
         $('adminCardTitle').value = title;
@@ -5559,6 +5659,7 @@
         $('adminCardSub').value = SUBS[sub] ? sub : 'ugc-ads';
         $('adminCardUrl').value = url;
         $('adminCardImage').value = image;
+        $('adminCardMeta').value = meta;
         $('adminCardDelete').style.display = isNew ? 'none' : '';
         $('adminCardReset').style.display = (!isNew && key.indexOf('demo:') === 0) ? '' : 'none';
         $('adminCardSave').textContent = isNew ? 'Ei Card Ta Add Koro' : 'Card Save Koro';
@@ -5589,11 +5690,12 @@
         var sub = cat === 'ai-content' ? $('adminCardSub').value : cat;
         var url = $('adminCardUrl').value.trim();
         var image = $('adminCardImage').value.trim();
+        var meta = $('adminCardMeta').value.trim();
         if (!title) { setMsg('adminCardMsg', 'Title dao, title chara card save hobe na.', false); return; }
         if (!validUrl(url, false)) { setMsg('adminCardMsg', 'Link ta thik nai. https:// diye suru link dao, ba khali rakho.', false); return; }
         if (!validUrl(image, true)) { setMsg('adminCardMsg', 'Image link ta thik nai. https:// diye suru link dao, ba khali rakho.', false); return; }
 
-        var fields = { title: title, desc: desc, cat: cat, sub: sub, url: url, image: image };
+        var fields = { title: title, desc: desc, cat: cat, sub: sub, url: url, image: image, meta: meta };
         var savedKey;
         var isNew = formMode === 'new';
         if (isNew) {
