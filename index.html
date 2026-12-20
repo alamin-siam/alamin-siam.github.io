@@ -4882,6 +4882,17 @@
       function subLabel(key) {
         return (data.catLabels && data.catLabels[key]) || SUBS[key] || key;
       }
+      /* A Drive viewer link (/file/d/ID/view, open?id=ID) is a web
+         page, not an image — <img> cannot display it. Convert it to
+         Drive's thumbnail image URL for display. Other URLs pass
+         through unchanged. */
+      function normalizeImageUrl(url) {
+        var u = String(url || '').trim();
+        if (!u || !/drive\.google\.com/i.test(u)) return u;
+        if (/\/thumbnail\?/i.test(u)) return u;
+        var m = u.match(/\/file\/d\/([\w-]+)/) || u.match(/[?&]id=([\w-]+)/);
+        return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1000' : u;
+      }
 
       /* ---------- original card snapshot (before overrides) ---------- */
       var originals = {};
@@ -4939,7 +4950,7 @@
         var p = card.querySelector('p');
         if (p && typeof ov.desc === 'string') p.textContent = ov.desc;
         var img = card.querySelector('img');
-        if (img && ov.image) { img.src = ov.image; img.style.display = ''; }
+        if (img && ov.image) { img.src = normalizeImageUrl(ov.image); img.style.display = ''; }
         if (demo) {
           if (ov.title) { demo.titleEn = ov.title; demo.titleBn = ov.title; }
           if (ov.url) demo.url = ov.url;
@@ -4973,8 +4984,8 @@
         var media = document.createElement('div');
         media.className = 'admin-added-media' +
           (item.cat === 'ai-content' ? ' is-portrait' : '');
-        var thumbSrc = item.image ||
-          (driveId ? 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w800' : '');
+        var thumbSrc = normalizeImageUrl(item.image) ||
+          (driveId ? 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w1000' : '');
         if (thumbSrc) {
           var img = document.createElement('img');
           img.src = thumbSrc;
@@ -5080,8 +5091,8 @@
         if (role && prof.roleTag) role.textContent = prof.roleTag;
         if (prof.photoUrl) {
           var photo = document.getElementById('trainerPhoto');
-          if (photo) { photo.src = prof.photoUrl; photo.classList.remove('hidden'); }
-          if (typeof CONFIG !== 'undefined') CONFIG.trainerPhotoUrl = prof.photoUrl;
+          if (photo) { photo.src = normalizeImageUrl(prof.photoUrl); photo.classList.remove('hidden'); }
+          if (typeof CONFIG !== 'undefined') CONFIG.trainerPhotoUrl = normalizeImageUrl(prof.photoUrl);
         }
       }
 
