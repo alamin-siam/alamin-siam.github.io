@@ -4836,7 +4836,7 @@
       </div>
       <div class="admin-scroll">
         <div class="admin-note">
-          Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.</div>
+          Changes save to Firebase and go live for everyone immediately. The order form and automation cannot be changed here.</div>
 
         <nav class="admin-nav" aria-label="Admin sections">
           <button type="button" data-admin-nav="adminSecOverview">Overview</button>
@@ -4995,6 +4995,9 @@
     </div>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script id="adminPanelScript">
     (function () {
       'use strict';
@@ -5072,6 +5075,204 @@
          into a downloaded/published copy of this file. */
       var data = cleanData(storeGet(DATA_KEY) || window.__PORTFOLIO_ADMIN_DATA__);
       function saveData() { storeSet(DATA_KEY, data); }
+
+      /* ---------- Firebase (live data for all visitors) ----------
+         Firestore 'cards': one doc per admin card. New cards use
+         their local id as doc id; edits/deletes of built-in cards
+         use doc id 'orig-<id>' with originalId set. 'site/config'
+         holds profile + catLabels. 'leads' holds form leads.
+         localStorage remains a cache/fallback if Firebase is
+         unreachable. */
+      var fbAuth = null, fbDb = null, fbUser = null;
+      var fbInitDone = false, cloudLeads = null, migratedLocal = false;
+      var cloudCardDocIds = {}, cloudOriginalIds = {}, cloudConfigExists = false;
+      function cloudSetCard(docId, payload) {
+        if (!fbDb || !fbUser) return Promise.reject(new Error('not-signed-in'));
+        payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        return fbDb.collection('cards').doc(String(docId)).set(payload, { merge: true })
+          .then(function () {
+            cloudCardDocIds[String(docId)] = true;
+            if (payload.originalId) cloudOriginalIds[String(payload.originalId)] = true;
+          });
+      }
+      function cloudSetConfig(part) {
+        if (!fbDb || !fbUser) return Promise.reject(new Error('not-signed-in'));
+        part.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        return fbDb.collection('site').doc('config').set(part, { merge: true })
+          .then(function () { cloudConfigExists = true; });
+      }
+      function reportCloud(msgId, promise, okText) {
+        promise.then(function () { setMsg(msgId, okText, true); })
+          .catch(function (e) {
+            setMsg(msgId, 'Saved in this browser, but cloud save failed (' +
+              ((e && e.code) || (e && e.message) || 'error') +
+              '). Check internet / Firebase rules and save again. / এই ব্রাউজারে সংরক্ষিত হয়েছে, কিন্তু ক্লাউডে সংরক্ষণ ব্যর্থ হয়েছে। ইন্টারনেট দেখে আবার সংরক্ষণ করুন।', false);
+          });
+      }
+      function sortAdded() {
+        data.added.sort(function (a, b) {
+          var oa = (typeof a.order === 'number') ? a.order : 1e15;
+          var ob = (typeof b.order === 'number') ? b.order : 1e15;
+          return oa - ob;
+        });
+      }
+      function loadCloudData() {
+        if (!fbDb) return Promise.resolve(false);
+        return Promise.all([
+          fbDb.collection('cards').get(),
+          fbDb.collection('site').doc('config').get()
+        ]).then(function (res) {
+          res[0].forEach(function (doc) {
+            var d = doc.data() || {};
+            cloudCardDocIds[doc.id] = true;
+            if (d.originalId !== undefined && d.originalId !== null && d.originalId !== '') {
+              var oid = String(d.originalId);
+              cloudOriginalIds[oid] = true;
+              if (d.restored) { delete data.cards[oid]; }
+              else {
+                data.cards[oid] = { title: d.title || '', desc: d.desc || '',
+                  cat: d.cat || '', sub: d.sub || '', url: d.url || '',
+                  image: d.image || '', meta: d.meta || '', deleted: !!d.deleted };
+              }
+            } else {
+              var cid = d.localId || doc.id;
+              if (d.deleted) {
+                data.added = data.added.filter(function (c) { return c.id !== cid; });
+              } else if (d.title) {
+                var item = { id: cid, title: d.title, desc: d.desc || '',
+                  cat: d.cat || 'automation', sub: d.sub || d.cat || 'automation',
+                  url: d.url || '', image: d.image || '', meta: d.meta || '',
+                  order: (typeof d.order === 'number') ? d.order : undefined };
+                var idx = -1;
+                data.added.forEach(function (c, i) { if (c.id === cid) idx = i; });
+                if (idx >= 0) data.added[idx] = item; else data.added.push(item);
+              }
+            }
+          });
+          sortAdded();
+          if (res[1].exists) {
+            cloudConfigExists = true;
+            var cfg = res[1].data() || {};
+            if (cfg.profile && typeof cfg.profile === 'object') data.profile = cfg.profile;
+            if (cfg.catLabels && typeof cfg.catLabels === 'object') data.catLabels = cfg.catLabels;
+          }
+          saveData();
+          applyAll();
+          if (!$('adminPanel').hidden) {
+            rebuildCardSelect($('adminCardSelect').value);
+            renderDashboard();
+          }
+          return true;
+        }).catch(function (e) {
+          if (window.console) console.warn('Firebase load failed, using local cache:', e && e.code);
+          return false;
+        });
+      }
+      /* First owner sign-in: push cards/profile saved earlier in
+         this browser (localStorage only) up to Firestore so they
+         go live for everyone. Runs once per sign-in. */
+      function migrateLocalToCloud() {
+        if (migratedLocal || !fbDb || !fbUser) return Promise.resolve();
+        migratedLocal = true;
+        var jobs = [];
+        data.added.forEach(function (item, i) {
+          if (cloudCardDocIds[item.id]) return;
+          if (typeof item.order !== 'number') item.order = Date.now() + i;
+          jobs.push(cloudSetCard(item.id, { localId: item.id, title: item.title || '',
+            desc: item.desc || '', cat: item.cat || 'automation',
+            sub: item.sub || item.cat || 'automation', url: item.url || '',
+            image: item.image || '', meta: item.meta || '',
+            order: item.order, deleted: false }));
+        });
+        Object.keys(data.cards).forEach(function (id) {
+          if (cloudOriginalIds[id]) return;
+          var ov = data.cards[id] || {};
+          jobs.push(cloudSetCard('orig-' + id, { originalId: String(id),
+            title: ov.title || '', desc: ov.desc || '', cat: ov.cat || '',
+            sub: ov.sub || '', url: ov.url || '', image: ov.image || '',
+            meta: ov.meta || '', deleted: !!ov.deleted, restored: false }));
+        });
+        if (!cloudConfigExists &&
+            (Object.keys(data.profile || {}).length ||
+             Object.keys(data.catLabels || {}).length)) {
+          jobs.push(cloudSetConfig({ profile: data.profile || {},
+            catLabels: data.catLabels || {} }));
+        }
+        if (!jobs.length) return Promise.resolve();
+        return Promise.all(jobs).then(function () { return loadCloudData(); })
+          .catch(function (e) {
+            if (window.console) console.warn('Local-to-cloud migration failed:', e && e.code);
+          });
+      }
+      function loadCloudLeads() {
+        if (!fbDb || !fbUser) return Promise.resolve();
+        function mapSnap(snap) {
+          var out = [];
+          snap.forEach(function (doc) {
+            var d = doc.data() || {};
+            var date = '';
+            if (d.createdAt && d.createdAt.toDate) date = d.createdAt.toDate().toISOString();
+            else if (d.date) date = d.date;
+            out.push({ id: doc.id, name: d.name || '', whatsapp: d.whatsapp || '',
+              email: d.email || '', service: d.service || '',
+              details: d.details || '', source: d.source || 'form',
+              date: date, read: !!d.read, cloud: true });
+          });
+          cloudLeads = out;
+          if (!$('adminPanel').hidden) renderDashboard();
+        }
+        return fbDb.collection('leads').orderBy('createdAt', 'desc').limit(500).get()
+          .then(mapSnap)
+          .catch(function () {
+            return fbDb.collection('leads').limit(500).get().then(mapSnap)
+              .catch(function (e) {
+                if (window.console) console.warn('Leads load failed:', e && e.code);
+              });
+          });
+      }
+      function initFirebase() {
+        if (fbInitDone) return;
+        fbInitDone = true;
+        try {
+          if (!window.firebase) return;
+          if (!firebase.apps.length) {
+            firebase.initializeApp({
+              apiKey: 'AIzaSyD3jcOR84gqRc9ydfSObtiFJ66S5lyMCvE',
+              authDomain: 'alamin-portfolio-5dd46.firebaseapp.com',
+              projectId: 'alamin-portfolio-5dd46',
+              storageBucket: 'alamin-portfolio-5dd46.firebasestorage.app',
+              messagingSenderId: '598306511595',
+              appId: '1:598306511595:web:3f669827a51465ed45bcae'
+            });
+          }
+          fbAuth = firebase.auth();
+          fbDb = firebase.firestore();
+          fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function () {});
+          fbAuth.onAuthStateChanged(function (user) {
+            if (user && normalizeEmail(user.email) !== OWNER_EMAIL) {
+              fbUser = null;
+              fbAuth.signOut().catch(function () {});
+              return;
+            }
+            fbUser = user || null;
+            if (fbUser) {
+              loadCloudData().then(function () { return migrateLocalToCloud(); });
+              loadCloudLeads();
+              if (!$('adminOverlay').hidden && !$('adminGate').hidden) {
+                unlocked = true;
+                openPanel();
+              }
+            } else {
+              cloudLeads = null;
+              migratedLocal = false;
+            }
+          });
+          loadCloudData();
+        } catch (e) {
+          if (window.console) console.warn('Firebase init failed:', e && e.message);
+        }
+      }
+
       function catLabel(key) {
         return (data.catLabels && data.catLabels[key]) || CATS[key] || key;
       }
@@ -5400,35 +5601,7 @@
         }
       }
 
-      /* ---------- password (salted hash only, this browser) ---------- */
-      function loadAuth() { return storeGet(AUTH_KEY) || {}; }
-      function saveAuth(auth) { storeSet(AUTH_KEY, auth); }
-      function randomSalt() {
-        var bytes = new Uint8Array(16);
-        if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
-        else for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-        return Array.prototype.map.call(bytes, function (b) {
-          return ('0' + b.toString(16)).slice(-2);
-        }).join('');
-      }
-      function hashPassword(salt, password) {
-        var text = salt + '::' + password;
-        if (window.crypto && crypto.subtle && window.TextEncoder) {
-          return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) {
-            return Array.prototype.map.call(new Uint8Array(buf), function (b) {
-              return ('0' + b.toString(16)).slice(-2);
-            }).join('');
-          });
-        }
-        var h1 = 0x811c9dc5, h2 = 0x01000193;
-        for (var round = 0; round < 2000; round++) {
-          for (var i = 0; i < text.length; i++) {
-            h1 = Math.imul(h1 ^ text.charCodeAt(i), 0x01000193) >>> 0;
-            h2 = Math.imul(h2 + text.charCodeAt(i) + round, 0x85ebca6b) >>> 0;
-          }
-        }
-        return Promise.resolve('fallback-' + h1.toString(16) + '-' + h2.toString(16));
-      }
+      /* ---------- owner identity (Firebase Auth) ---------- */
       function normalizeEmail(email) {
         return String(email || '').trim().toLowerCase();
       }
@@ -5439,67 +5612,8 @@
         return normalizeEmail(email) === OWNER_EMAIL;
       }
       var OWNER_ONLY_MSG = 'This email is not authorized. Only the owner can sign in. / এই ইমেইল অনুমোদিত নয়। শুধু মালিক সাইন ইন করতে পারবেন।';
-      /* Only the owner's set Gmail + password opens the panel.
-         The password is kept as a salted hash (bound to the
-         email), never as plain text. */
-      function setCredentials(email, password) {
-        if (!isOwnerEmail(email)) return Promise.reject(new Error('owner-only'));
-        var salt = randomSalt();
-        var cleanEmail = normalizeEmail(email);
-        return hashPassword(salt, cleanEmail + '::' + password).then(function (hash) {
-          saveAuth({ email: cleanEmail, salt: salt, hash: hash, fails: 0, lockUntil: 0 });
-        });
-      }
-      function checkCredentials(email, password) {
-        var auth = loadAuth();
-        if (!isOwnerEmail(email)) return Promise.resolve(false);
-        if (auth.email && !isOwnerEmail(auth.email)) return Promise.resolve(false);
-        if (!auth.hash) return Promise.resolve(false);
-        if (auth.email) {
-          if (normalizeEmail(email) !== auth.email) return Promise.resolve(false);
-          return hashPassword(auth.salt || '', auth.email + '::' + password)
-            .then(function (hash) { return hash === auth.hash; });
-        }
-        /* Older password-only setup: verify the password once,
-           then the gate saves the owner's Gmail with it. */
-        return hashPassword(auth.salt || '', password).then(function (hash) {
-          return hash === auth.hash;
-        });
-      }
-      function checkPassword(password) {
-        var auth = loadAuth();
-        return checkCredentials(auth.email || '', password);
-      }
-
-      /* Remember login: 30-day session in this browser only.
-         Bound to the current password hash, so a password
-         change invalidates it. Lock clears it explicitly. */
-      function saveSession() {
-        var auth = loadAuth();
-        if (!auth.hash || !isOwnerEmail(auth.email)) return;
-        storeSet(SESSION_KEY, {
-          token: randomSalt() + randomSalt(),
-          email: auth.email,
-          authHash: auth.hash,
-          expires: Date.now() + SESSION_MS
-        });
-      }
-      function clearSession() { storeRemove(SESSION_KEY); }
-      function hasValidSession() {
-        var session = storeGet(SESSION_KEY);
-        var auth = loadAuth();
-        var valid = !!(session && session.token && auth.hash &&
-          isOwnerEmail(session.email) &&
-          normalizeEmail(session.email) === normalizeEmail(auth.email) &&
-          session.authHash === auth.hash &&
-          typeof session.expires === 'number' && session.expires > Date.now());
-        if (!valid && session) clearSession();
-        return valid;
-      }
-
       /* ---------- gate + panel open/close ---------- */
       var unlocked = false;
-      var lockTimer = null;
 
       function setMsg(id, text, ok) {
         var el = $(id);
@@ -5508,50 +5622,24 @@
         el.className = 'admin-msg ' + (ok ? 'admin-msg-ok' : 'admin-msg-err');
       }
 
-      function lockRemainingSeconds() {
-        var auth = loadAuth();
-        if (!auth.lockUntil) return 0;
-        return Math.max(0, Math.ceil((auth.lockUntil - Date.now()) / 1000));
-      }
-
       function updateGate() {
-        var auth = loadAuth();
-        var isFirst = !auth.hash;
-        var isUpgrade = !!auth.hash && !auth.email;
-        var remain = lockRemainingSeconds();
-        $('adminGateTitle').textContent = isFirst ? T('Set Up Admin Login','অ্যাডমিন লগইন সেট করুন') : T('Admin Panel','অ্যাডমিন প্যানেল');
+        $('adminGateTitle').textContent = T('Admin Panel','অ্যাডমিন প্যানেল');
         $('adminGateEmailLabel').textContent = T('Gmail','Gmail');
-        $('adminGatePwLabel').textContent = isFirst ? T('Password (minimum 6 characters)','পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)') : T('Password','পাসওয়ার্ড');
-        $('adminGateBtn').textContent = isFirst ? T('Set Login & Open Panel','লগইন সেট করে প্যানেল খুলুন') : T('Sign In','সাইন ইন');
+        $('adminGatePwLabel').textContent = T('Password','পাসওয়ার্ড');
+        $('adminGateBtn').textContent = T('Sign In','সাইন ইন');
         $('adminGateClose').textContent = T('Close','বন্ধ করুন');
-        $('adminGateBtn').disabled = remain > 0;
-        $('adminGateEmail').disabled = remain > 0;
-        $('adminGatePw').disabled = remain > 0;
-        if (remain > 0) {
-          setMsg('adminGateMsg', 'Too many failed attempts. Try again in ' + remain + ' seconds. / অনেকবার ভুল হয়েছে। ' + remain + ' সেকেন্ড পরে আবার চেষ্টা করুন।', false);
-          if (!lockTimer) {
-            lockTimer = setInterval(function () {
-              if (lockRemainingSeconds() <= 0) {
-                clearInterval(lockTimer);
-                lockTimer = null;
-                setMsg('adminGateMsg', '', true);
-              }
-              updateGate();
-            }, 1000);
-          }
-        }
       }
 
       function openGate() {
-        if (unlocked || hasValidSession()) { unlocked = true; openPanel(); return; }
+        if (fbUser) { unlocked = true; openPanel(); return; }
         $('adminOverlay').hidden = false;
         $('adminGate').hidden = false;
         $('adminPanel').hidden = true;
-        $('adminGateEmail').value = '';
+        $('adminGateEmail').value = OWNER_EMAIL;
         $('adminGatePw').value = '';
         setMsg('adminGateMsg', '', true);
         updateGate();
-        setTimeout(function () { $('adminGateEmail').focus(); }, 60);
+        setTimeout(function () { $('adminGatePw').focus(); }, 60);
       }
 
       function closeAdmin() {
@@ -5570,12 +5658,10 @@
         $('adminOverlay').hidden = false;
         $('adminGate').hidden = true;
         $('adminPanel').hidden = false;
-        var auth = loadAuth();
-        $('adminHeadSub').textContent = auth.email
-          ? auth.email + ' — ' + T('Owner only','শুধু মালিকের জন্য')
-          : T('Owner only','শুধু মালিকের জন্য');
-        $('adminCurrentEmail').textContent = auth.email || '—';
-        $('adminEmailNew').value = auth.email || '';
+        var ownerMail = fbUser ? fbUser.email : OWNER_EMAIL;
+        $('adminHeadSub').textContent = ownerMail + ' — ' + T('Owner only','শুধু মালিকের জন্য');
+        $('adminCurrentEmail').textContent = ownerMail;
+        $('adminEmailNew').value = ownerMail;
         rebuildCardSelect();
         fillProfileForm();
         fillCatForm();
@@ -5584,7 +5670,7 @@
       }
 
       $('adminGateClose').addEventListener('click', closeAdmin);
-      $('adminLockBtn').addEventListener('click', function () { clearSession(); closeAdmin(); });
+      $('adminLockBtn').addEventListener('click', function () { if (fbAuth) fbAuth.signOut().catch(function () {}); closeAdmin(); });
       $('adminOverlay').addEventListener('click', function (e) {
         if (e.target === $('adminOverlay') && !$('adminGate').hidden) closeAdmin();
       });
@@ -5595,7 +5681,7 @@
 
       /* Admin language: English default; Bangla = all Bangla. */
       var adminLang = 'en';
-      var ADMIN_BN = {"Admin Panel": "অ্যাডমিন প্যানেল", "Owner only": "শুধু মালিকের জন্য", "Lock & Close": "লক করে বন্ধ করুন", "Changes save in this browser and show immediately. To publish for everyone, download the updated website file below and upload it. The order form and automation cannot be changed here.": "পরিবর্তন এই ব্রাউজারে সংরক্ষিত হবে এবং সঙ্গে সঙ্গে দেখা যাবে। সবার জন্য প্রকাশ করতে নিচের আপডেটেড ফাইল ডাউনলোড করে আপলোড করুন। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।", "Overview": "সারসংক্ষেপ", "Leads": "লিডসমূহ", "Cards": "কার্ড", "Profile": "প্রোফাইল", "Categories": "ক্যাটাগরি", "Publish": "প্রকাশ", "Account": "অ্যাকাউন্ট", "Dashboard Overview": "ড্যাশবোর্ড সারসংক্ষেপ", "Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.": "ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।", "All Leads": "সব লিড", "Unread": "অপঠিত", "Read": "পঠিত", "Download CSV": "CSV ডাউনলোড", "Mark All Read": "সব পঠিত করুন", "Showcase Cards": "শোকেস কার্ড", "Select a card to edit": "সম্পাদনার কার্ড নির্বাচন করুন", "+ Add New Card": "+ নতুন কার্ড যোগ করুন", "Adding a new card is easy — just 5 steps:": "নতুন কার্ড যোগ করা সহজ — মাত্র ৫টি ধাপ:", "Select a category (for AI Content, also select a sub-category)": "ক্যাটাগরি নির্বাচন করুন (AI Content হলে উপ-ক্যাটাগরিও নির্বাচন করুন)", "Write the card title": "কার্ডের শিরোনাম লিখুন", "Paste the Google Drive video/audio link (view, preview or open — any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (view, preview বা open — যেকোনো Drive লিংক চলবে)", "Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)": "থাম্বনেইল ছবির Drive লিংক দিন (ঐচ্ছিক — খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Click the": "নিচের", "button below — done!": "বোতামে ক্লিক করুন — হয়ে গেছে!", "Badge, footer, card ratio and in-site playback are set automatically.": "ব্যাজ, ফুটার, কার্ডের অনুপাত ও ওয়েবসাইটের ভেতরে প্লে স্বয়ংক্রিয়ভাবে ঠিক হবে।", "Step 1 — Select Category": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন", "Step 1 — Select AI Content Sub-Category": "ধাপ ১ — AI Content উপ-ক্যাটাগরি নির্বাচন করুন", "Step 2 — Title": "ধাপ ২ — শিরোনাম", "Description (optional)": "বিবরণ (ঐচ্ছিক)", "Step 3 — Drive Video/Audio Link": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক", "Any Drive view, preview or open link works. For a website card, paste the website link.": "Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Step 4 — Thumbnail Image Drive Link (optional)": "ধাপ ৪ — থাম্বনেইল ছবির Drive লিংক (ঐচ্ছিক)", "Footer Meta (optional, e.g. AI + CapCut)": "ফুটার মেটা (ঐচ্ছিক, যেমন: AI + CapCut)", "Click Save below. Badge, footer, ratio and in-site playback stay automatic.": "নিচে সংরক্ষণ বোতামে ক্লিক করুন। ব্যাজ, ফুটার, অনুপাত ও ভেতরে প্লে স্বয়ংক্রিয় থাকবে।", "Save Card": "কার্ড সংরক্ষণ", "Delete Card": "কার্ড মুছুন", "Restore Original": "মূল অবস্থায় ফেরত", "Profile & Hero": "প্রোফাইল ও হিরো", "Hero Title — Line 1": "হিরো শিরোনাম — লাইন ১", "Hero Title — Line 2 (blue)": "হিরো শিরোনাম — লাইন ২ (নীল)", "Hero Bio": "হিরো পরিচিতি", "Role Tag": "ভূমিকার ট্যাগ", "Profile Photo URL": "প্রোফাইল ছবির URL", "Shown in both English and Bangla. Leave blank to restore the original.": "ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।", "Save Profile": "প্রোফাইল সংরক্ষণ", "Category Names": "ক্যাটাগরির নাম", "Rename category buttons here. Leave blank to restore originals.": "এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।", "n8n Automation button name": "n8n Automation বোতামের নাম", "AI Content button name": "AI Content বোতামের নাম", "Voice & Music button name": "Voice & Music বোতামের নাম", "Website button name": "Website বোতামের নাম", "AI Design button name": "AI Design বোতামের নাম", "Sub-category: UGC Ads": "উপ-ক্যাটাগরি: UGC Ads", "Sub-category: Product Promotion": "উপ-ক্যাটাগরি: Product Promotion", "Sub-category: AI Motion Graphics": "উপ-ক্যাটাগরি: AI Motion Graphics", "Save Category Names": "ক্যাটাগরির নাম সংরক্ষণ", "Publish & Backup": "প্রকাশ ও ব্যাকআপ", "Download Updated Website File": "আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড", "Upload this file to publish. Keep a backup of the previous file first.": "প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।", "Download Backup (JSON)": "ব্যাকআপ ডাউনলোড (JSON)", "Copy Backup": "ব্যাকআপ কপি", "Restore from Backup (JSON)": "ব্যাকআপ থেকে ফেরত আনুন (JSON)", "Reset All Changes": "সব পরিবর্তন মুছে মূল অবস্থা", "Account & Login": "অ্যাকাউন্ট ও লগইন", "Login Gmail:": "লগইন Gmail:", "Gmail": "Gmail", "Current Password": "বর্তমান পাসওয়ার্ড", "New Password (leave blank to keep)": "নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)", "Save Account": "অ্যাকাউন্ট সংরক্ষণ", "Search name, WhatsApp, email or service": "নাম, WhatsApp, ইমেইল বা সেবা খুঁজুন", "e.g. AI Product Promo Video 06": "যেমন: AI Product Promo Video 06", "Short description under the card (optional)": "কার্ডের নিচে ছোট বিবরণ (ঐচ্ছিক)", "Leave blank for an automatic thumbnail": "খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে", "Leave blank to use the category default": "খালি রাখলে ক্যাটাগরির ডিফল্ট বসবে", "https://... (direct photo link)": "https://... (ছবির সরাসরি লিংক)", "Total Cards": "মোট কার্ড", "Total Leads": "মোট লিড", "Unread Leads": "অপঠিত লিড", "Added Cards": "যোগ করা কার্ড", "No leads yet.": "এখনো কোনো লিড নেই।", "Form submissions will appear here.": "ফর্মের তথ্য এখানে দেখা যাবে।", "No leads match this search.": "এই অনুসন্ধানে কোনো লিড পাওয়া যায়নি।", "Date": "তারিখ", "Name": "নাম", "Email": "ইমেইল", "Service": "সেবা", "Details": "বিস্তারিত", "Status": "অবস্থা", "Action": "কাজ", "Not specified": "উল্লেখ নেই", "NEW": "নতুন", "Mark Unread": "অপঠিত করুন", "Mark Read": "পঠিত করুন", "Delete": "মুছুন", "Confirm?": "নিশ্চিত?", "Add This Card": "এই কার্ড যোগ করুন", "Confirm? Click again": "নিশ্চিত? আবার ক্লিক করুন", "(deleted)": "(মুছে ফেলা)", "(new)": "(নতুন)", "Step 1:": "ধাপ ১:", "Step 2:": "ধাপ ২:", "Step 3:": "ধাপ ৩:", "Step 4:": "ধাপ ৪:", "Step 5:": "ধাপ ৫:", "Save": "সংরক্ষণ", "Login Gmail": "লগইন Gmail", "Gmail / Email": "Gmail", "Password": "পাসওয়ার্ড", "Close": "বন্ধ করুন", "Sign In": "সাইন ইন", "Step 1 — Select Category *": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন *", "Step 2 — Title *": "ধাপ ২ — শিরোনাম *", "Step 3 — Drive Video/Audio Link (optional)": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক (ঐচ্ছিক)", "Step 4 — Image / Thumbnail Drive Link": "ধাপ ৪ — ছবি / থাম্বনেইল Drive লিংক", "Paste the Google Drive video/audio link (optional for an image-only card — view, preview or open, any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (শুধু ছবির কার্ড হলে ঐচ্ছিক — view, preview বা open, যেকোনো Drive লিংক চলবে)", "Add an image/thumbnail Drive link (for an image-only card, this image alone is enough; with a video link, leave blank for an automatic thumbnail)": "ছবি/থাম্বনেইলের Drive লিংক দিন (শুধু ছবির কার্ড হলে এই ছবিই যথেষ্ট; ভিডিও লিংক থাকলে খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Optional: leave blank for an image-only card and give the image link in Step 4. Any Drive view, preview or open link works. For a website card, paste the website link.": "ঐচ্ছিক: শুধু ছবির কার্ড হলে খালি রাখুন এবং ধাপ ৪-এ ছবির লিংক দিন। Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Image-only card: paste the image Drive link here": "শুধু ছবির কার্ড: এখানে ছবির Drive লিংক দিন"};
+      var ADMIN_BN = {"Admin Panel": "অ্যাডমিন প্যানেল", "Owner only": "শুধু মালিকের জন্য", "Lock & Close": "লক করে বন্ধ করুন", "Changes save to Firebase and go live for everyone immediately. The order form and automation cannot be changed here.": "পরিবর্তন Firebase-এ সংরক্ষিত হয়ে সঙ্গে সঙ্গে সবার জন্য লাইভ হবে। অর্ডার ফর্ম ও অটোমেশন এখানে পরিবর্তন করা যাবে না।", "Overview": "সারসংক্ষেপ", "Leads": "লিডসমূহ", "Cards": "কার্ড", "Profile": "প্রোফাইল", "Categories": "ক্যাটাগরি", "Publish": "প্রকাশ", "Account": "অ্যাকাউন্ট", "Dashboard Overview": "ড্যাশবোর্ড সারসংক্ষেপ", "Form submissions appear here as a sheet-like table. Google Sheet automation continues unchanged.": "ফর্মের তথ্য এখানে শিটের মতো টেবিলে দেখা যাবে। Google Sheet অটোমেশন আগের মতোই চলবে।", "All Leads": "সব লিড", "Unread": "অপঠিত", "Read": "পঠিত", "Download CSV": "CSV ডাউনলোড", "Mark All Read": "সব পঠিত করুন", "Showcase Cards": "শোকেস কার্ড", "Select a card to edit": "সম্পাদনার কার্ড নির্বাচন করুন", "+ Add New Card": "+ নতুন কার্ড যোগ করুন", "Adding a new card is easy — just 5 steps:": "নতুন কার্ড যোগ করা সহজ — মাত্র ৫টি ধাপ:", "Select a category (for AI Content, also select a sub-category)": "ক্যাটাগরি নির্বাচন করুন (AI Content হলে উপ-ক্যাটাগরিও নির্বাচন করুন)", "Write the card title": "কার্ডের শিরোনাম লিখুন", "Paste the Google Drive video/audio link (view, preview or open — any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (view, preview বা open — যেকোনো Drive লিংক চলবে)", "Add a thumbnail image Drive link (optional — leave blank for an automatic thumbnail)": "থাম্বনেইল ছবির Drive লিংক দিন (ঐচ্ছিক — খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Click the": "নিচের", "button below — done!": "বোতামে ক্লিক করুন — হয়ে গেছে!", "Badge, footer, card ratio and in-site playback are set automatically.": "ব্যাজ, ফুটার, কার্ডের অনুপাত ও ওয়েবসাইটের ভেতরে প্লে স্বয়ংক্রিয়ভাবে ঠিক হবে।", "Step 1 — Select Category": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন", "Step 1 — Select AI Content Sub-Category": "ধাপ ১ — AI Content উপ-ক্যাটাগরি নির্বাচন করুন", "Step 2 — Title": "ধাপ ২ — শিরোনাম", "Description (optional)": "বিবরণ (ঐচ্ছিক)", "Step 3 — Drive Video/Audio Link": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক", "Any Drive view, preview or open link works. For a website card, paste the website link.": "Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Step 4 — Thumbnail Image Drive Link (optional)": "ধাপ ৪ — থাম্বনেইল ছবির Drive লিংক (ঐচ্ছিক)", "Footer Meta (optional, e.g. AI + CapCut)": "ফুটার মেটা (ঐচ্ছিক, যেমন: AI + CapCut)", "Click Save below. Badge, footer, ratio and in-site playback stay automatic.": "নিচে সংরক্ষণ বোতামে ক্লিক করুন। ব্যাজ, ফুটার, অনুপাত ও ভেতরে প্লে স্বয়ংক্রিয় থাকবে।", "Save Card": "কার্ড সংরক্ষণ", "Delete Card": "কার্ড মুছুন", "Restore Original": "মূল অবস্থায় ফেরত", "Profile & Hero": "প্রোফাইল ও হিরো", "Hero Title — Line 1": "হিরো শিরোনাম — লাইন ১", "Hero Title — Line 2 (blue)": "হিরো শিরোনাম — লাইন ২ (নীল)", "Hero Bio": "হিরো পরিচিতি", "Role Tag": "ভূমিকার ট্যাগ", "Profile Photo URL": "প্রোফাইল ছবির URL", "Shown in both English and Bangla. Leave blank to restore the original.": "ইংরেজি ও বাংলা দুটোতেই দেখা যাবে। খালি রাখলে মূল লেখা ফিরে আসবে।", "Save Profile": "প্রোফাইল সংরক্ষণ", "Category Names": "ক্যাটাগরির নাম", "Rename category buttons here. Leave blank to restore originals.": "এখানে ক্যাটাগরি বোতামের নাম বদলান। খালি রাখলে মূল নাম ফিরে আসবে।", "n8n Automation button name": "n8n Automation বোতামের নাম", "AI Content button name": "AI Content বোতামের নাম", "Voice & Music button name": "Voice & Music বোতামের নাম", "Website button name": "Website বোতামের নাম", "AI Design button name": "AI Design বোতামের নাম", "Sub-category: UGC Ads": "উপ-ক্যাটাগরি: UGC Ads", "Sub-category: Product Promotion": "উপ-ক্যাটাগরি: Product Promotion", "Sub-category: AI Motion Graphics": "উপ-ক্যাটাগরি: AI Motion Graphics", "Save Category Names": "ক্যাটাগরির নাম সংরক্ষণ", "Publish & Backup": "প্রকাশ ও ব্যাকআপ", "Download Updated Website File": "আপডেটেড ওয়েবসাইট ফাইল ডাউনলোড", "Upload this file to publish. Keep a backup of the previous file first.": "প্রকাশ করতে এই ফাইলটি আপলোড করুন। আগে পুরোনো ফাইলের ব্যাকআপ রাখুন।", "Download Backup (JSON)": "ব্যাকআপ ডাউনলোড (JSON)", "Copy Backup": "ব্যাকআপ কপি", "Restore from Backup (JSON)": "ব্যাকআপ থেকে ফেরত আনুন (JSON)", "Reset All Changes": "সব পরিবর্তন মুছে মূল অবস্থা", "Account & Login": "অ্যাকাউন্ট ও লগইন", "Login Gmail:": "লগইন Gmail:", "Gmail": "Gmail", "Current Password": "বর্তমান পাসওয়ার্ড", "New Password (leave blank to keep)": "নতুন পাসওয়ার্ড (না বদলালে খালি রাখুন)", "Save Account": "অ্যাকাউন্ট সংরক্ষণ", "Search name, WhatsApp, email or service": "নাম, WhatsApp, ইমেইল বা সেবা খুঁজুন", "e.g. AI Product Promo Video 06": "যেমন: AI Product Promo Video 06", "Short description under the card (optional)": "কার্ডের নিচে ছোট বিবরণ (ঐচ্ছিক)", "Leave blank for an automatic thumbnail": "খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে", "Leave blank to use the category default": "খালি রাখলে ক্যাটাগরির ডিফল্ট বসবে", "https://... (direct photo link)": "https://... (ছবির সরাসরি লিংক)", "Total Cards": "মোট কার্ড", "Total Leads": "মোট লিড", "Unread Leads": "অপঠিত লিড", "Added Cards": "যোগ করা কার্ড", "No leads yet.": "এখনো কোনো লিড নেই।", "Form submissions will appear here.": "ফর্মের তথ্য এখানে দেখা যাবে।", "No leads match this search.": "এই অনুসন্ধানে কোনো লিড পাওয়া যায়নি।", "Date": "তারিখ", "Name": "নাম", "Email": "ইমেইল", "Service": "সেবা", "Details": "বিস্তারিত", "Status": "অবস্থা", "Action": "কাজ", "Not specified": "উল্লেখ নেই", "NEW": "নতুন", "Mark Unread": "অপঠিত করুন", "Mark Read": "পঠিত করুন", "Delete": "মুছুন", "Confirm?": "নিশ্চিত?", "Add This Card": "এই কার্ড যোগ করুন", "Confirm? Click again": "নিশ্চিত? আবার ক্লিক করুন", "(deleted)": "(মুছে ফেলা)", "(new)": "(নতুন)", "Step 1:": "ধাপ ১:", "Step 2:": "ধাপ ২:", "Step 3:": "ধাপ ৩:", "Step 4:": "ধাপ ৪:", "Step 5:": "ধাপ ৫:", "Save": "সংরক্ষণ", "Login Gmail": "লগইন Gmail", "Gmail / Email": "Gmail", "Password": "পাসওয়ার্ড", "Close": "বন্ধ করুন", "Sign In": "সাইন ইন", "Step 1 — Select Category *": "ধাপ ১ — ক্যাটাগরি নির্বাচন করুন *", "Step 2 — Title *": "ধাপ ২ — শিরোনাম *", "Step 3 — Drive Video/Audio Link (optional)": "ধাপ ৩ — Drive ভিডিও/অডিও লিংক (ঐচ্ছিক)", "Step 4 — Image / Thumbnail Drive Link": "ধাপ ৪ — ছবি / থাম্বনেইল Drive লিংক", "Paste the Google Drive video/audio link (optional for an image-only card — view, preview or open, any Drive link works)": "Google Drive ভিডিও/অডিও লিংক দিন (শুধু ছবির কার্ড হলে ঐচ্ছিক — view, preview বা open, যেকোনো Drive লিংক চলবে)", "Add an image/thumbnail Drive link (for an image-only card, this image alone is enough; with a video link, leave blank for an automatic thumbnail)": "ছবি/থাম্বনেইলের Drive লিংক দিন (শুধু ছবির কার্ড হলে এই ছবিই যথেষ্ট; ভিডিও লিংক থাকলে খালি রাখলে স্বয়ংক্রিয় থাম্বনেইল আসবে)", "Optional: leave blank for an image-only card and give the image link in Step 4. Any Drive view, preview or open link works. For a website card, paste the website link.": "ঐচ্ছিক: শুধু ছবির কার্ড হলে খালি রাখুন এবং ধাপ ৪-এ ছবির লিংক দিন। Drive-এর view, preview বা open — যেকোনো লিংক চলবে। ওয়েবসাইট কার্ড হলে ওয়েবসাইটের লিংক দিন।", "Image-only card: paste the image Drive link here": "শুধু ছবির কার্ড: এখানে ছবির Drive লিংক দিন"};
       function T(en,bn){ return adminLang==='bn' ? bn : en; }
       function pickLang(text){
         var t=String(text||'');
@@ -5643,18 +5729,16 @@
         adminLang = lang==='bn' ? 'bn' : 'en';
         try{localStorage.setItem('portfolioAdminLang',adminLang);}catch(e){}
         applyAdminLang(); updateGate();
-        var auth=loadAuth(); var sub=$('adminHeadSub');
-        if(sub) sub.textContent = auth.email ? auth.email+' — '+T('Owner only','শুধু মালিকের জন্য') : T('Owner only','শুধু মালিকের জন্য');
+        var sub=$('adminHeadSub');
+        if(sub) sub.textContent = (fbUser ? fbUser.email : OWNER_EMAIL)+' — '+T('Owner only','শুধু মালিকের জন্য');
       }
       document.querySelectorAll('[data-admin-lang]').forEach(function(b){b.addEventListener('click',function(){setAdminLang(b.getAttribute('data-admin-lang'));});});
       if(window.MutationObserver){ new MutationObserver(function(){ if(!adminApplyingLang) applyAdminLang(); }).observe($('adminOverlay'),{childList:true,subtree:true}); }
       setAdminLang((function(){try{return localStorage.getItem('portfolioAdminLang')||'en';}catch(e){return 'en';}})());
       $('adminGateForm').addEventListener('submit', function (e) {
         e.preventDefault();
-        var auth = loadAuth();
         var email = normalizeEmail($('adminGateEmail').value);
         var pw = $('adminGatePw').value;
-        if (lockRemainingSeconds() > 0) { updateGate(); return; }
         if (!validEmail(email)) {
           setMsg('adminGateMsg', 'Enter a valid Gmail address. / সঠিক Gmail ঠিকানা দিন।', false);
           return;
@@ -5663,42 +5747,48 @@
           setMsg('adminGateMsg', OWNER_ONLY_MSG, false);
           return;
         }
-        if (!auth.hash) {
-          if (pw.length < 6) { setMsg('adminGateMsg', 'Password must be at least 6 characters. / পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', false); return; }
-          setCredentials(email, pw).then(function () {
-            saveSession();
-            unlocked = true;
-            openPanel();
-          });
+        if (!fbAuth) {
+          setMsg('adminGateMsg', 'Login service could not load. Check internet and reload. / লগইন সার্ভিস লোড হয়নি। ইন্টারনেট দেখে পেজ রিলোড করুন।', false);
           return;
         }
-        checkCredentials(email, pw).then(function (ok) {
-          if (ok) {
-            var finish = function () {
-              saveSession();
-              unlocked = true;
-              openPanel();
-            };
-            if (!auth.email) {
-              /* Save the owner's Gmail with the verified password. */
-              setCredentials(email, pw).then(finish);
-            } else {
-              auth.fails = 0;
-              auth.lockUntil = 0;
-              saveAuth(auth);
-              finish();
-            }
-            return;
-          }
-          auth.fails = (auth.fails || 0) + 1;
-          if (auth.fails >= 5) {
-            auth.lockUntil = Date.now() + 5 * 60 * 1000;
-            auth.fails = 0;
-          }
-          saveAuth(auth);
+        if (pw.length < 6) {
+          setMsg('adminGateMsg', 'Password must be at least 6 characters. / পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', false);
+          return;
+        }
+        var btn = $('adminGateBtn');
+        btn.disabled = true;
+        function done() {
+          btn.disabled = false;
+          unlocked = true;
+          openPanel();
+        }
+        function fail(err) {
+          btn.disabled = false;
           $('adminGatePw').value = '';
-          if (lockRemainingSeconds() > 0) updateGate();
-          else setMsg('adminGateMsg', 'Incorrect Gmail or password. / Gmail অথবা পাসওয়ার্ড ভুল হয়েছে।', false);
+          var code = (err && err.code) || '';
+          if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' ||
+              code === 'auth/email-already-in-use') {
+            setMsg('adminGateMsg', 'Incorrect password. / পাসওয়ার্ড ভুল হয়েছে।', false);
+          } else if (code === 'auth/weak-password') {
+            setMsg('adminGateMsg', 'Password must be at least 6 characters. / পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', false);
+          } else if (code === 'auth/too-many-requests') {
+            setMsg('adminGateMsg', 'Too many failed attempts. Wait a few minutes and try again. / অনেকবার ভুল হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।', false);
+          } else {
+            setMsg('adminGateMsg', 'Sign-in failed (' + (code || 'network') + '). Check internet and try again. / সাইন ইন ব্যর্থ হয়েছে। ইন্টারনেট দেখে আবার চেষ্টা করুন।', false);
+          }
+        }
+        /* First sign-in ever: no account yet, so create it with
+           the password just entered (single field, no confirm).
+           invalid-credential covers both unknown user and wrong
+           password, so a create attempt that reports the email
+           is taken means the password was wrong. */
+        fbAuth.signInWithEmailAndPassword(email, pw).then(done).catch(function (err) {
+          var code = (err && err.code) || '';
+          if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
+            fbAuth.createUserWithEmailAndPassword(email, pw).then(done).catch(fail);
+          } else {
+            fail(err);
+          }
         });
       });
 
@@ -5833,20 +5923,33 @@
 
         var fields = { title: title, desc: desc, cat: cat, sub: sub, url: url, image: image, meta: meta };
         var savedKey;
+        var cloudJob = null;
         var isNew = formMode === 'new';
         if (isNew) {
-          var item = { id: 'custom-' + Date.now().toString(36) };
+          var item = { id: 'custom-' + Date.now().toString(36), order: Date.now() };
           Object.keys(fields).forEach(function (k) { item[k] = fields[k]; });
           data.added.push(item);
+          sortAdded();
           savedKey = 'added:' + item.id;
+          cloudJob = cloudSetCard(item.id, { localId: item.id, title: title,
+            desc: desc, cat: cat, sub: sub, url: url, image: image,
+            meta: meta, order: item.order, deleted: false });
         } else if (key.indexOf('demo:') === 0) {
           data.cards[key.slice(5)] = fields;
           savedKey = key;
+          cloudJob = cloudSetCard('orig-' + key.slice(5), { originalId: key.slice(5),
+            title: title, desc: desc, cat: cat, sub: sub, url: url,
+            image: image, meta: meta, deleted: false, restored: false });
         } else if (key.indexOf('added:') === 0) {
           var existing = data.added.filter(function (c) { return c.id === key.slice(6); })[0];
           if (!existing) { setMsg('adminCardMsg', 'Card not found. Please select again. / কার্ড পাওয়া যায়নি। আবার নির্বাচন করুন।', false); return; }
           Object.keys(fields).forEach(function (k) { existing[k] = fields[k]; });
+          if (typeof existing.order !== 'number') existing.order = Date.now();
+          sortAdded();
           savedKey = key;
+          cloudJob = cloudSetCard(existing.id, { localId: existing.id, title: title,
+            desc: desc, cat: cat, sub: sub, url: url, image: image,
+            meta: meta, order: existing.order, deleted: false });
         } else {
           setMsg('adminCardMsg', 'Select a card or add a new one. / একটি কার্ড নির্বাচন করুন অথবা নতুন কার্ড যোগ করুন।', false);
           return;
@@ -5856,7 +5959,9 @@
         rebuildCardSelect(savedKey);
         fillCardForm(savedKey);
         renderDashboard();
-        setMsg('adminCardMsg', '✅ Saved. Close the panel to see the card on the page. / ✅ সংরক্ষিত হয়েছে। পেজে কার্ডটি দেখতে প্যানেল বন্ধ করুন।', true);
+        setMsg('adminCardMsg', 'Saving… / সংরক্ষণ হচ্ছে…', true);
+        reportCloud('adminCardMsg', cloudJob,
+          '✅ Saved and live for everyone. Close the panel to see the card. / ✅ সংরক্ষিত হয়েছে এবং সবার জন্য লাইভ। কার্ডটি দেখতে প্যানেল বন্ধ করুন।');
       });
 
       function disarm(btn, label) {
@@ -5885,14 +5990,19 @@
             applyAll();
             rebuildCardSelect(key);
             fillCardForm(key);
-            setMsg('adminCardMsg', 'Card deleted. Use Restore Original to bring it back. / কার্ড মুছে ফেলা হয়েছে।', true);
+            reportCloud('adminCardMsg',
+              cloudSetCard('orig-' + id, { originalId: String(id), deleted: true, restored: false }),
+              'Card deleted and live for everyone. Use Restore Original to bring it back. / কার্ড মুছে ফেলা হয়েছে এবং সবার জন্য লাইভ।');
           } else if (key.indexOf('added:') === 0) {
-            data.added = data.added.filter(function (c) { return c.id !== key.slice(6); });
+            var deletedId = key.slice(6);
+            data.added = data.added.filter(function (c) { return c.id !== deletedId; });
             saveData();
             applyAll();
             rebuildCardSelect();
             fillCardForm($('adminCardSelect').value || 'new');
-            setMsg('adminCardMsg', 'Card deleted. / কার্ড মুছে ফেলা হয়েছে।', true);
+            reportCloud('adminCardMsg',
+              cloudSetCard(deletedId, { localId: deletedId, deleted: true }),
+              'Card deleted and live for everyone. / কার্ড মুছে ফেলা হয়েছে এবং সবার জন্য লাইভ।');
           }
         });
       });
@@ -5911,7 +6021,11 @@
                       originals[id] ? originals[id].sub : currentSubCat());
         rebuildCardSelect(key);
         fillCardForm(key);
-        setMsg('adminCardMsg', 'Original card restored. / মূল কার্ড ফিরে এসেছে।', true);
+        reportCloud('adminCardMsg',
+          cloudSetCard('orig-' + id, { originalId: String(id), title: '', desc: '',
+            cat: '', sub: '', url: '', image: '', meta: '',
+            deleted: false, restored: true }),
+          'Original card restored and live for everyone. / মূল কার্ড ফিরে এসেছে এবং সবার জন্য লাইভ।');
       });
 
       /* ---------- profile form ---------- */
@@ -5952,7 +6066,8 @@
         } else {
           applyProfile();
         }
-        setMsg('adminProfileMsg', 'Saved successfully. / সফলভাবে সংরক্ষিত হয়েছে।', true);
+        reportCloud('adminProfileMsg', cloudSetConfig({ profile: data.profile }),
+          'Saved and live for everyone. / সংরক্ষিত হয়েছে এবং সবার জন্য লাইভ।');
       });
 
       /* ---------- dashboard: overview + leads inbox ----------
@@ -5962,6 +6077,7 @@
          webhook — that automation runs exactly as before, and
          the Google Sheet stays the real record. */
       function loadLeads() {
+        if (cloudLeads) return cloudLeads;
         var leads = storeGet(LEADS_KEY);
         if (!Array.isArray(leads)) return [];
         return leads.filter(function (l) { return l && l.id && l.name; });
@@ -5996,6 +6112,19 @@
           if (duplicate) return;
           leads.unshift(lead);
           saveLeads(leads);
+          /* Extra copy to Firestore for the dashboard. Fire and
+             forget: the Make automation above is untouched and
+             this must never block or break the form. */
+          if (source === 'form' && fbDb) {
+            try {
+              fbDb.collection('leads').add({
+                name: lead.name, whatsapp: lead.whatsapp, email: lead.email,
+                service: lead.service, details: lead.details,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                read: false
+              }).catch(function () {});
+            } catch (e) { /* ignore */ }
+          }
           if (unlocked) renderDashboard();
         } catch (e) { /* lead copy must never block the form */ }
       }
@@ -6120,9 +6249,9 @@
           tr.appendChild(td(lead.read?'Read / পঠিত':'NEW / নতুন'));
           var act=document.createElement('td');
           var rb=document.createElement('button');rb.type='button';rb.className='admin-btn';rb.textContent=lead.read?'Mark Unread / অপঠিত':'Mark Read / পঠিত';
-          rb.addEventListener('click',function(){var all=loadLeads();all.forEach(function(l){if(l.id===lead.id)l.read=!l.read;});saveLeads(all);renderDashboard();});
+          rb.addEventListener('click',function(){var all=loadLeads();all.forEach(function(l){if(l.id===lead.id)l.read=!l.read;});if(lead.cloud&&fbDb){fbDb.collection('leads').doc(lead.id).update({read:lead.read}).catch(function(){setMsg('adminLeadMsg','Could not update in cloud. / ক্লাউডে আপডেট হয়নি।',false);});}else{saveLeads(all);}renderDashboard();});
           var db=document.createElement('button');db.type='button';db.className='admin-btn admin-btn-danger';db.textContent='Delete / মুছুন';
-          db.addEventListener('click',function(){armOrRun(db,'Delete / মুছুন','Confirm? / নিশ্চিত?',function(){saveLeads(loadLeads().filter(function(l){return l.id!==lead.id;}));renderDashboard();setMsg('adminLeadMsg','Lead deleted. / লিড মুছে ফেলা হয়েছে।',true);});});
+          db.addEventListener('click',function(){armOrRun(db,'Delete / মুছুন','Confirm? / নিশ্চিত?',function(){if(lead.cloud&&fbDb){cloudLeads=cloudLeads.filter(function(l){return l.id!==lead.id;});fbDb.collection('leads').doc(lead.id).delete().then(function(){setMsg('adminLeadMsg','Lead deleted. / লিড মুছে ফেলা হয়েছে।',true);}).catch(function(){setMsg('adminLeadMsg','Could not delete in cloud. / ক্লাউডে মোছা যায়নি।',false);loadCloudLeads();});}else{saveLeads(loadLeads().filter(function(l){return l.id!==lead.id;}));setMsg('adminLeadMsg','Lead deleted. / লিড মুছে ফেলা হয়েছে।',true);}renderDashboard();});});
           act.appendChild(rb);act.appendChild(db);tr.appendChild(act);tbody.appendChild(tr);
         });
         table.appendChild(tbody);wrap.appendChild(table);listEl.appendChild(wrap);
@@ -6133,9 +6262,21 @@
       $('adminLeadMarkAll').addEventListener('click', function () {
         var leads = loadLeads();
         leads.forEach(function (l) { l.read = true; });
-        saveLeads(leads);
+        if (cloudLeads && fbDb) {
+          var batch = fbDb.batch();
+          leads.forEach(function (l) {
+            if (l.cloud) batch.update(fbDb.collection('leads').doc(l.id), { read: true });
+          });
+          batch.commit().then(function () {
+            setMsg('adminLeadMsg', 'All leads marked as read. / সব লিড পঠিত করা হয়েছে।', true);
+          }).catch(function () {
+            setMsg('adminLeadMsg', 'Could not update in cloud. / ক্লাউডে আপডেট হয়নি।', false);
+          });
+        } else {
+          saveLeads(leads);
+          setMsg('adminLeadMsg', 'All leads marked as read. / সব লিড পঠিত করা হয়েছে।', true);
+        }
         renderDashboard();
-        setMsg('adminLeadMsg', 'All leads marked as read. / সব লিড পঠিত করা হয়েছে।', true);
       });
       $('adminLeadCsv').addEventListener('click', function () {
         var leads = loadLeads().slice().sort(function (a, b) {
@@ -6228,7 +6369,8 @@
         }
         rebuildCardSelect($('adminCardSelect').value);
         renderDashboard();
-        setMsg('adminCatMsg', 'Category names saved. / ক্যাটাগরির নাম সংরক্ষিত হয়েছে।', true);
+        reportCloud('adminCatMsg', cloudSetConfig({ catLabels: data.catLabels }),
+          'Category names saved and live for everyone. / ক্যাটাগরির নাম সংরক্ষিত হয়েছে এবং সবার জন্য লাইভ।');
       });
 
       /* ---------- publish / backup ---------- */
@@ -6325,7 +6467,18 @@
             fillProfileForm();
             fillCatForm();
             renderDashboard();
-            setMsg('adminBackupMsg', 'Backup restored successfully. / ব্যাকআপ সফলভাবে ফিরিয়ে আনা হয়েছে।', true);
+            migratedLocal = false;
+            cloudCardDocIds = {};
+            cloudOriginalIds = {};
+            cloudConfigExists = false;
+            migrateLocalToCloud().then(function () {
+              return cloudSetConfig({ profile: data.profile || {},
+                catLabels: data.catLabels || {} });
+            }).then(function () {
+              setMsg('adminBackupMsg', 'Backup restored and live for everyone. / ব্যাকআপ ফিরিয়ে আনা হয়েছে এবং সবার জন্য লাইভ।', true);
+            }).catch(function () {
+              setMsg('adminBackupMsg', 'Backup restored in this browser, but cloud save failed. / ব্যাকআপ এই ব্রাউজারে ফিরেছে, কিন্তু ক্লাউডে সংরক্ষণ ব্যর্থ হয়েছে।', false);
+            });
           } catch (e) {
             setMsg('adminBackupMsg', 'Invalid backup file. Select a JSON backup. / সঠিক ব্যাকআপ ফাইল নয়। JSON ব্যাকআপ নির্বাচন করুন।', false);
           }
@@ -6337,6 +6490,8 @@
       $('adminResetAll').addEventListener('click', function () {
         armOrRun($('adminResetAll'), 'Reset All Changes / সব পরিবর্তন মুছে মূল অবস্থা',
           'Confirm reset? Click again / নিশ্চিত? আবার ক্লিক করুন', function () {
+            var resetAdded = data.added.map(function (c) { return c.id; });
+            var resetOriginals = Object.keys(data.cards);
             Object.keys(data.cards).forEach(function (id) { restoreOriginal(id); });
             data = emptyData();
             saveData();
@@ -6349,16 +6504,24 @@
             fillProfileForm();
             fillCatForm();
             renderDashboard();
-            setMsg('adminBackupMsg', 'All changes reset. / সব পরিবর্তন মুছে মূল অবস্থায় ফিরেছে।', true);
+            var resetJobs = resetAdded.map(function (cid) {
+              return cloudSetCard(cid, { localId: cid, deleted: true });
+            }).concat(resetOriginals.map(function (oid) {
+              return cloudSetCard('orig-' + oid, { originalId: String(oid),
+                title: '', desc: '', cat: '', sub: '', url: '', image: '',
+                meta: '', deleted: false, restored: true });
+            }));
+            resetJobs.push(cloudSetConfig({ profile: {}, catLabels: {} }));
+            reportCloud('adminBackupMsg', Promise.all(resetJobs),
+              'All changes reset and live for everyone. / সব পরিবর্তন মুছে মূল অবস্থায় ফিরেছে এবং সবার জন্য লাইভ।');
           });
       });
 
       /* ---------- account: Gmail + password ---------- */
       $('adminPwSave').addEventListener('click', function () {
-        var auth = loadAuth();
         var current = $('adminPwCurrent').value;
         var next = $('adminPwNew').value;
-        var newEmail = normalizeEmail($('adminEmailNew').value) || auth.email || '';
+        var newEmail = normalizeEmail($('adminEmailNew').value) || OWNER_EMAIL;
         if (!validEmail(newEmail)) {
           setMsg('adminPwMsg', 'Enter a valid Gmail address. / সঠিক Gmail ঠিকানা দিন।', false);
           return;
@@ -6367,17 +6530,31 @@
           setMsg('adminPwMsg', OWNER_ONLY_MSG, false);
           return;
         }
-        if (next && next.length < 6) { setMsg('adminPwMsg', 'New password must be at least 6 characters. / নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', false); return; }
-        checkCredentials(auth.email || newEmail, current).then(function (ok) {
-          if (!ok) { setMsg('adminPwMsg', 'Current password is incorrect. / বর্তমান পাসওয়ার্ড ভুল হয়েছে।', false); return; }
-          setCredentials(newEmail, next || current).then(function () {
-            clearSession();
-            $('adminPwCurrent').value = '';
-            $('adminPwNew').value = '';
-                $('adminCurrentEmail').textContent = newEmail;
-            $('adminHeadSub').textContent = newEmail + ' — Owner only / শুধু মালিকের জন্য';
-            setMsg('adminPwMsg', 'Account saved. Please sign in again next time. / অ্যাকাউন্ট সংরক্ষিত হয়েছে। পরেরবার আবার সাইন ইন করুন।', true);
-          });
+        if (!fbAuth || !fbUser) {
+          setMsg('adminPwMsg', 'Please sign in again first. / আগে আবার সাইন ইন করুন।', false);
+          return;
+        }
+        if (next && next.length < 6) {
+          setMsg('adminPwMsg', 'New password must be at least 6 characters. / নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', false);
+          return;
+        }
+        var cred = firebase.auth.EmailAuthProvider.credential(OWNER_EMAIL, current);
+        fbUser.reauthenticateWithCredential(cred).then(function () {
+          if (!next) return null;
+          return fbUser.updatePassword(next);
+        }).then(function () {
+          $('adminPwCurrent').value = '';
+          $('adminPwNew').value = '';
+          $('adminCurrentEmail').textContent = OWNER_EMAIL;
+          $('adminHeadSub').textContent = OWNER_EMAIL + ' — Owner only / শুধু মালিকের জন্য';
+          setMsg('adminPwMsg', next
+            ? 'Password changed. Use the new password from any device. / পাসওয়ার্ড বদল হয়েছে। যেকোনো ডিভাইস থেকে নতুন পাসওয়ার্ড ব্যবহার করুন।'
+            : 'Account verified. Password unchanged. / অ্যাকাউন্ট যাচাই হয়েছে। পাসওয়ার্ড বদলায়নি।', true);
+        }).catch(function (err) {
+          var code = (err && err.code) || '';
+          setMsg('adminPwMsg', (code === 'auth/wrong-password' || code === 'auth/invalid-credential')
+            ? 'Current password is incorrect. / বর্তমান পাসওয়ার্ড ভুল হয়েছে।'
+            : 'Could not save (' + (code || 'network') + '). Try again. / সংরক্ষণ হয়নি। আবার চেষ্টা করুন।', false);
         });
       });
 
@@ -6403,10 +6580,12 @@
 
       /* ---------- init ---------- */
       document.addEventListener('DOMContentLoaded', function () {
+        initFirebase();
         applyAll();
         checkHash();
       });
       if (document.readyState !== 'loading') {
+        initFirebase();
         applyAll();
         checkHash();
       }
